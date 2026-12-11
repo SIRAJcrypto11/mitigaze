@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search, Layers, Satellite, Activity, X, Megaphone, CheckCircle2, Circle, Loader2, MapPin } from "lucide-react";
 import { MapView, type LayerKey, type MapHandle, type Selection } from "@/components/MapView";
 import { RiskPanel } from "@/components/RiskPanel";
+import { AIInsightCard, AreaStatusBar, CrisisBanner, type AreaStatus } from "@/components/living";
 import { Button, Notice, Sheet, StatusDot, SW, inputCls } from "@/components/ui";
 import { ATTRIBUTION, DISCLAIMER } from "@/components/AppShell";
 import { api, ApiError, fmtWib, timeAgo, type Kelurahan, type Quake, type Risk, type Level } from "@/lib/api";
@@ -32,6 +33,7 @@ export default function PetaPage() {
   const { resolvedTheme, signedIn, demoLogin, toast } = useApp();
   const mapRef = useRef<MapHandle>(null);
   const [visible, setVisible] = useState<Record<LayerKey, boolean>>({ flood: true, reports: true, earthquakes: true, evacuation: true, "risk-zones": true });
+  useEffect(() => { if (localStorage.getItem("mg:lowdata") === "1") setVisible((v) => ({ ...v, earthquakes: false, evacuation: false })); }, []);
   const [refreshKey, setRefreshKey] = useState(0);
   const [mapState, setMapState] = useState<{ loading: boolean; error: string | null; stale: boolean; counts: Partial<Record<LayerKey, number>> }>({ loading: true, error: null, stale: false, counts: {} });
   const [q, setQ] = useState("");
@@ -46,10 +48,15 @@ export default function PetaPage() {
   const [steps, setSteps] = useState<Step[]>([]);
   const [running, setRunning] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
+  const [area, setArea] = useState<AreaStatus | null>(null);
+  const [detailOpen, setDetailOpen] = useState(false);
 
   const loadRisk = useCallback(async (adm4: string) => {
     setRiskErr(null);
-    try { setRisk((await api<Risk>("/api/v1/risk/" + adm4)).data); } catch (e) { setRiskErr(e instanceof ApiError ? e.message : "Gagal memuat skor"); }
+    try {
+      const [r, a] = await Promise.all([api<Risk>("/api/v1/risk/" + adm4), api<AreaStatus>("/api/v1/area/" + adm4 + "/status").catch(() => null)]);
+      setRisk(r.data); if (a) setArea(a.data);
+    } catch (e) { setRiskErr(e instanceof ApiError && e.status !== 0 ? "Terjadi kesalahan. Coba lagi nanti." : "Mode offline. Data terakhir ditampilkan."); }
   }, []);
 
   useEffect(() => { if (kel) loadRisk(kel.adm4); }, [kel, loadRisk]);
@@ -67,8 +74,8 @@ export default function PetaPage() {
   const runDemo = async () => {
     setRunning(true);
     const s: Step[] = [
-      { label: "Cari scene Sentinel-1 terbaru (CDSE STAC)", state: "run" }, { label: "Deteksi banjir SAR → poligon PostGIS", state: "idle" },
-      { label: "Skor risiko kelurahan", state: "idle" }, { label: "Alert geofence dikirim", state: "idle" }, { label: "Laporan warga → verifikasi senyap", state: "idle" },
+      { label: "Scene Sentinel-1 terbaru", state: "run" }, { label: "Deteksi genangan", state: "idle" },
+      { label: "Skor risiko + analisis AI", state: "idle" }, { label: "Alert dikirim", state: "idle" }, { label: "Laporan warga diverifikasi", state: "idle" },
     ];
     setSteps([...s]);
     const upd = (i: number, p: Partial<Step>) => { s[i] = { ...s[i], ...p }; setSteps([...s]); };
@@ -78,7 +85,7 @@ export default function PetaPage() {
       upd(0, { state: "done", detail: d.scene.id.slice(0, 32) + "… · " + (d.scene_source === "live" ? "live" : "cache") });
       upd(1, { state: "done", detail: d.area_km2.toFixed(2) + " km² · keyakinan " + Math.round(d.confidence * 100) + "%" });
       const r = d.event.risk.find((x) => x.adm4 === d.adm4) || d.event.risk[0];
-      if (r) { setRisk(r); upd(2, { state: "done", detail: r.score.toFixed(1) + " · " + r.level.toUpperCase() }); } else upd(2, { state: "fail", detail: "Tidak ada skor" });
+      if (r) { setRisk(r); upd(2, { state: "done", detail: r.score.toFixed(1) + " · " + r.level.toUpperCase() + (r.ai ? " · AI: " + r.ai.headline : "") }); } else upd(2, { state: "fail", detail: "Tidak ada skor" });
       const a = d.event.alerts[0];
       upd(3, a ? { state: "done", detail: a.level.toUpperCase() + " · " + a.delivery.recipients + " penerima dalam geofence" } : { state: "fail", detail: "Level di bawah Siaga — tidak ada alert" });
       setKel({ adm4: d.adm4, name: d.kelurahan });
@@ -106,14 +113,14 @@ export default function PetaPage() {
   const inspector = useMemo(() => sel && <Inspector sel={sel} />, [sel]);
 
   return (
-    <div className="relative h-[calc(100dvh-48px-var(--nav-h)-var(--safe-b))] overflow-hidden lg:h-auto lg:flex-1">
-      <div className="flex h-full">
+    <div className="relative h-[calc(100dvh-48px-var(--nav-h)-var(--safe-b))] overflow-hidden lg:h-auto lg:min-h-[560px] lg:flex-1">
+      <div className="flex h-full lg:absolute lg:inset-0">
         <div className="relative min-w-0 flex-1">
           <MapView ref={mapRef} theme={resolvedTheme} visible={visible} refreshKey={refreshKey} onSelect={setSel} onState={setMapState} />
 
           {/* Top overlay: search + quake strip + layer pills */}
           <div className="pointer-events-none absolute inset-x-0 top-0 z-10 space-y-2 p-3">
-            <div className="pointer-events-auto relative max-w-md">
+            <div className="pointer-events-auto relative max-w-md max-sm:mr-[104px]">
               <Search className="pointer-events-none absolute left-3 top-3 size-5 text-muted" strokeWidth={SW} />
               <input aria-label="Cari kelurahan" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari kelurahan atau kota"
                 className={inputCls + " h-11 rounded-md bg-surface pl-10"} />
@@ -126,6 +133,8 @@ export default function PetaPage() {
                 </ul>
               )}
             </div>
+            <div className="pointer-events-auto max-w-md space-y-2 lg:hidden">{kel && <AreaStatusBar status={area} />}</div>
+            <div className="max-w-md"><CrisisBanner status={area} onFocus={() => { const h = HOTSPOTS.find((x) => x.adm4 === area?.adm4); if (h) setKel({ adm4: h.adm4, name: area!.kelurahan }); setDetailOpen(true); }} /></div>
             {quake && (
               <div className="pointer-events-auto flex max-w-md items-center gap-2 rounded-md border border-line bg-surface/95 px-3 py-2 text-xs" data-testid="quake-strip">
                 <Activity className="size-4 shrink-0 text-danger" strokeWidth={SW} />
@@ -141,7 +150,7 @@ export default function PetaPage() {
           </div>
 
           {/* Right-top tools */}
-          <div className="absolute right-3 top-3 z-10 flex flex-col gap-2 max-sm:top-[112px]">
+          <div className="absolute right-3 top-3 z-10 flex gap-2 lg:flex-col">
             <button onClick={() => setLayersOpen(true)} aria-label="Lapisan peta" className="motion inline-flex size-11 items-center justify-center rounded-md border border-line bg-surface sm:hidden"><Layers className="size-5" strokeWidth={SW} /></button>
             <button onClick={() => setDemoOpen(true)} data-testid="demo-open" className="motion inline-flex h-11 items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-raised">
               <Satellite className="size-5 text-accent" strokeWidth={SW} /><span className="max-sm:sr-only">Simulasi Demo EKRAF</span>
@@ -150,8 +159,13 @@ export default function PetaPage() {
 
           {/* Mobile bottom: risk summary + action bar (above bottom nav) */}
           <div className="absolute inset-x-0 bottom-0 z-10 space-y-2 p-3 lg:hidden">
-            {risk && kel && <div className="rounded-md border border-line bg-surface/95 p-3"><RiskPanel risk={risk} name={kel.name} compact /></div>}
-            <Link href="/lapor" className="motion press flex h-12 w-full items-center justify-center gap-2 rounded-md bg-accent text-base font-medium text-accent-ink"><Megaphone className="size-5" strokeWidth={SW} />Lapor Kejadian</Link>
+            {risk && kel && (
+              <button onClick={() => setDetailOpen(true)} className="motion press block w-full rounded-lg border border-line bg-surface/95 p-3 text-left" data-testid="risk-card">
+                <RiskPanel risk={risk} name={kel.name} compact />
+                {risk.ai && <p className="mt-2 flex items-center justify-between gap-2 border-t border-line pt-2 text-sm"><span className="min-w-0 truncate"><span className="text-ai">AI · </span>{risk.ai.headline}</span><span className="shrink-0 text-xs font-medium text-accent">Lihat Detail</span></p>}
+              </button>
+            )}
+            <Link href="/lapor" className="motion press flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-accent text-base font-medium text-accent-ink"><Megaphone className="size-5" strokeWidth={SW} />Laporkan</Link>
             <p className="text-center text-[11px] leading-tight text-muted" data-testid="attribution-map">{ATTRIBUTION}<br />{DISCLAIMER}</p>
           </div>
         </div>
@@ -161,20 +175,25 @@ export default function PetaPage() {
           <div className="border-b border-line p-4">
             {riskErr ? <Notice tone="danger">{riskErr}</Notice> : risk && kel ? <RiskPanel risk={risk} name={kel.name} /> : <div className="space-y-2"><div className="skel h-4 w-1/2" /><div className="skel h-8 w-1/3" /><div className="skel h-24" /></div>}
           </div>
+          {risk?.ai && <div className="border-b border-line p-4"><AIInsightCard ai={risk.ai} /></div>}
           <div className="p-4">
-            {inspector || <p className="text-sm text-muted">Pilih poligon banjir, gempa, laporan, atau titik evakuasi di peta untuk melihat detail.</p>}
+            {inspector || <p className="text-sm text-muted">Pilih area di peta untuk detail.</p>}
           </div>
         </aside>
       </div>
 
       <Sheet open={!!sel} onClose={() => setSel(null)} title="Detail">{sel && <div className="lg:hidden">{inspector}</div>}</Sheet>
 
+      <Sheet open={detailOpen} onClose={() => setDetailOpen(false)} title={kel ? kel.name : "Detail"}>
+        <div className="space-y-3">{risk && kel && <RiskPanel risk={risk} name={kel.name} />}<AIInsightCard ai={risk?.ai} testId="ai-insight-sheet" /></div>
+      </Sheet>
+
       <Sheet open={layersOpen} onClose={() => setLayersOpen(false)} title="Lapisan peta">
         <div className="flex flex-wrap gap-2">{PILLS.map((p) => <Pill key={p.key} on={visible[p.key]} label={p.label} n={mapState.counts[p.key]} onClick={() => setVisible((v) => ({ ...v, [p.key]: !v[p.key] }))} />)}</div>
       </Sheet>
 
       <Sheet open={demoOpen} onClose={() => !running && setDemoOpen(false)} title="Simulasi Demo EKRAF">
-        <p className="text-sm text-muted">Menjalankan rantai nyata: scene Sentinel-1 terbaru → deteksi banjir → skor risiko → alert geofence → laporan warga terverifikasi satelit. Hujan lebat disimulasikan dan diberi label skenario demo.</p>
+        <p className="text-sm text-muted">Rantai nyata: Sentinel-1 → genangan → skor risiko + AI → alert → laporan terverifikasi. Hujan lebat disimulasikan (label demo).</p>
         <label className="mt-4 block text-sm font-medium" htmlFor="hotspot">Hotspot</label>
         <select id="hotspot" value={hotspot.key} onChange={(e) => setHotspot(HOTSPOTS.find((h) => h.key === e.target.value) || HOTSPOTS[0])} className={inputCls + " mt-1.5"}>
           {HOTSPOTS.map((h) => <option key={h.key} value={h.key}>{h.label}</option>)}
@@ -210,9 +229,10 @@ function Row({ k, v }: { k: string; v: React.ReactNode }) {
 function Inspector({ sel }: { sel: Selection }) {
   const p = sel.props;
   if (sel.layer === "flood") return (
-    <div className="appear"><p className="text-xs text-muted">Poligon banjir · Sentinel-1</p><h3 className="mt-0.5 text-lg font-semibold">Genangan terdeteksi satelit</h3>
-      <dl className="mt-2 divide-y divide-line"><Row k="Luas" v={Number(p.area_km2).toFixed(2) + " km²"} /><Row k="Keyakinan" v={Math.round(Number(p.confidence) * 100) + "%"} /><Row k="Waktu scene" v={fmtWib(String(p.acquired_at))} /><Row k="Scene" v={<span className="break-all text-xs">{String(p.scene_id)}</span>} /></dl>
-      <p className="mt-3 text-xs text-muted">Citra banjir: Sentinel-1 (ESA/Copernicus)</p></div>);
+    <div className="appear"><p className="text-xs text-muted">Poligon banjir · Sentinel-1</p><h3 className="mt-0.5 text-lg font-semibold">Genangan terdeteksi</h3>
+      <dl className="mt-2 divide-y divide-line"><Row k="Luas" v={Number(p.area_km2).toFixed(2) + " km²"} /><Row k="Confidence" v={Math.round(Number(p.confidence) * 100) + "%"} /><Row k="Waktu" v={timeAgo(String(p.acquired_at))} /><Row k="Scene" v={<span className="break-all text-xs">{String(p.scene_id)}</span>} /></dl>
+      <p className="mt-3 text-xs text-muted">Sumber: Sentinel-1 (ESA/Copernicus)</p>
+      <Link href="/lapor" className="motion press mt-3 inline-flex h-11 items-center justify-center rounded-md border border-line px-4 text-sm font-medium hover:bg-raised">Laporkan</Link></div>);
   if (sel.layer === "earthquakes") return (
     <div className="appear"><p className="text-xs text-muted">Gempa · BMKG</p><h3 className="num mt-0.5 text-lg font-semibold">M{Number(p.magnitude).toFixed(1)}</h3>
       <dl className="mt-2 divide-y divide-line"><Row k="Lokasi" v={String(p.location ?? "—")} /><Row k="Kedalaman" v={p.depth_km + " km"} /><Row k="Waktu" v={fmtWib(String(p.occurred_at))} /><Row k="Potensi" v={String(p.tsunami_potential ?? "—")} /></dl></div>);

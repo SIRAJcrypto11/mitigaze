@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Trash2, Moon, Sun, Monitor, BellRing, Download } from "lucide-react";
 import { api, ApiError, type Role } from "@/lib/api";
 import { useApp, type ThemePref } from "@/lib/store";
-import { Button, ConfirmDialog, Field, Notice, SectionTitle, SW, inputCls } from "@/components/ui";
+import { Button, ConfirmDialog, Field, Notice, SectionTitle, SW, Toggle, inputCls } from "@/components/ui";
 
 const ROLES: { r: Exclude<Role, "public">; label: string; sub: string }[] = [
   { r: "citizen", label: "Warga", sub: "Terima alert, kirim laporan" }, { r: "volunteer", label: "Relawan RT/RW", sub: "Verifikasi laporan" },
@@ -104,10 +104,12 @@ export default function SayaPage() {
       <section className="space-y-3">
         <SectionTitle>Tampilan</SectionTitle>
         <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Tema" data-testid="theme-toggle">
-          {([["dark", "Gelap", Moon], ["light", "Terang", Sun], ["system", "Sistem", Monitor]] as [ThemePref, string, typeof Moon][]).map(([k, l, I]) => (
+          {([["light", "Terang", Sun], ["dark", "Gelap", Moon], ["system", "Sistem", Monitor]] as [ThemePref, string, typeof Moon][]).map(([k, l, I]) => (
             <button key={k} role="radio" aria-checked={theme === k} data-theme-option={k} onClick={() => setTheme(k)} className={"motion flex min-h-11 items-center justify-center gap-2 rounded-md border text-sm " + (theme === k ? "border-accent bg-accent/10 font-medium" : "border-line")}><I className="size-4" strokeWidth={SW} />{l}</button>
           ))}
         </div>
+        <p className="text-xs text-muted">Default: Terang.</p>
+        <LowData />
       </section>
 
       <section className="space-y-3">
@@ -137,5 +139,15 @@ export default function SayaPage() {
           catch (e) { toast(e instanceof ApiError ? e.message : "Gagal", "error"); } finally { setBusy(null); setConfirm(null); }
         }} />
     </div>
+  );
+}
+
+
+/** Plan 74: low-data mode — fewer map layers, slower polling, no photos. */
+function LowData() {
+  const [on, setOn] = useState(false);
+  useEffect(() => { setOn(localStorage.getItem("mg:lowdata") === "1"); }, []);
+  return (
+    <div data-testid="lowdata"><Toggle checked={on} onChange={(v: boolean) => { setOn(v); localStorage.setItem("mg:lowdata", v ? "1" : "0"); }} label="Hemat data" sub="Teks dan poligon dulu, foto ditunda." /></div>
   );
 }

@@ -140,8 +140,15 @@ async def list_alerts(bbox: str | None = None, kelurahan: str | None = None, lat
         else:
             d.pop("evac_lat"); d.pop("evac_lon")
         items.append(d)
-    return {"items": items, "count": len(items), "disclaimer": DISCLAIMER,
-            "empty_message": None if items else "Tidak ada peringatan aktif di sekitar Anda."}
+    lv = {"waspada": 1, "siaga": 2, "bahaya": 3}
+    for d in items:
+        d["level_num"] = lv.get(d["level"], 0)
+    compact = [{"id": str(d["id"]), "level": d["level"], "level_num": d["level_num"], "title": d["title"],
+                "area_km2": (d.get("metadata") or {}).get("area_km2"), "confidence": (d.get("metadata") or {}).get("confidence"),
+                "kelurahan": (d.get("metadata") or {}).get("kelurahan"), "detected_at": d["starts_at"],
+                "source": "sentinel-1" if (d.get("metadata") or {}).get("polygon_id") else ("bmkg" if d["hazard"] == "earthquake" else d["source"])} for d in items]
+    return {"alerts": compact, "items": items, "count": len(items), "disclaimer": DISCLAIMER,
+            "empty_message": None if items else "Tidak ada peringatan aktif"}
 
 
 def _in_quiet(start, end) -> bool:
@@ -274,20 +281,33 @@ async def dispatch(alert_id: str, fast_retry: bool = False) -> dict:
 
 
 async def auto_alert_from_risk(adm4: str, risk: dict, polygon_id: str | None = None):
+    """Progressive alert (plan 71) with concise copy (plans 65/69) and embedded AI brief (plans 54-55)."""
     k = await db.fetchrow("SELECT kelurahan, ST_AsGeoJSON(geom) g FROM administrative_boundaries WHERE adm4=$1", adm4)
     level = risk["level"]
-    geom = await db.fetchval("SELECT ST_AsGeoJSON(geom) FROM flood_polygons WHERE id=$1", polygon_id) if polygon_id else k["g"]
-    if level == "siaga":
-        short = f"SIAGA: Air terdeteksi satelit di sekitar {k['kelurahan']}."
-        long_ = f"Sentinel-1 mendeteksi genangan di {k['kelurahan']} (skor risiko {risk['score']}). Siapkan evakuasi jika air naik. Update berikutnya ~30 menit."
+    poly = await db.fetchrow("SELECT ST_AsGeoJSON(geom) g, area_km2, confidence FROM flood_polygons WHERE id=$1", polygon_id) if polygon_id else None
+    geom = poly["g"] if poly else k["g"]
+    ai = risk.get("ai") or {}
+    name = k["kelurahan"]
+    if level == "waspada":
+        short, title = f"Waspada · {name}: hujan meningkat.", f"Waspada — {name}"
+    elif level == "siaga":
+        short, title = f"Siaga · {name}: genangan terdeteksi satelit.", f"Genangan terdeteksi — {name}"
     else:
-        short = f"BAHAYA: Evakuasi sekarang di {k['kelurahan']}."
-        long_ = f"Risiko banjir sangat tinggi di {k['kelurahan']} (skor {risk['score']}). Segera menuju titik evakuasi."
-    if risk.get("prediction"):
-        long_ += f" Prediksi: {risk['prediction']}."
-    return await create_and_dispatch(level=level, hazard="flood", title=f"Banjir {level.capitalize()} — {k['kelurahan']}",
+        short, title = f"Bahaya · {name}: evakuasi sekarang.", f"Bahaya — {name}"
+    parts = []
+    if poly:
+        parts.append(f"{round(float(poly['area_km2']), 1)} km² · Confidence {round(100 * float(poly['confidence']))}% · Sentinel-1.")
+    if ai.get("headline"):
+        parts.append(ai["headline"] + ".")
+    parts.append((ai.get("recommendation") or ("Evakuasi ke titik terdekat" if level == "bahaya" else "Siapkan dokumen penting")) + ".")
+    long_ = " ".join(parts)
+    return await create_and_dispatch(level=level, hazard="flood", title=title,
                                      message_short=short, message_long=long_, geom_json=geom, kelurahan_codes=[adm4],
-                                     metadata={"risk_score": risk["score"], "polygon_id": polygon_id, "trigger": "flood.polygon.created"})
+                                     metadata={"risk_score": risk["score"], "polygon_id": polygon_id, "trigger": "flood.polygon.created", "kelurahan": name,
+                                               "area_km2": round(float(poly["area_km2"]), 2) if poly else None,
+                                               "confidence": round(float(poly["confidence"]), 2) if poly else None,
+                                               "level_num": {"waspada": 1, "siaga": 2, "bahaya": 3}.get(level, 0),
+                                               "ai": {x: ai.get(x) for x in ("headline", "recommendation", "actions", "forecast_hours", "trend", "mode", "generated_at")} if ai else None})
 
 
 async def auto_alert_from_quake(q: dict):

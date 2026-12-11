@@ -5,6 +5,7 @@ from ..geo import level_for_score
 from .bmkg import rain_score
 
 router = APIRouter(prefix="/api/v1/risk", tags=["risk"])
+LEVEL_NUM = {"normal": 0, "waspada": 1, "siaga": 2, "bahaya": 3}
 WEIGHTS = {"bmkg_rain": 0.35, "sar_flood_area": 0.30, "citizen_reports": 0.20, "history": 0.15}
 
 
@@ -37,7 +38,7 @@ def score_of(c: dict) -> float:
     return round(100 * sum(WEIGHTS[k] * c[k] for k in WEIGHTS), 1)
 
 
-async def compute(adm4: str, persist: bool = True) -> dict:
+async def compute(adm4: str, persist: bool = True, with_ai: bool = True) -> dict:
     c = await components(adm4)
     score = score_of(c)
     level = level_for_score(score)
@@ -45,11 +46,24 @@ async def compute(adm4: str, persist: bool = True) -> dict:
                                 ORDER BY computed_at ASC LIMIT 1""", adm4)
     delta = round(score - prev["score"], 1) if prev else None
     prediction = "air naik dalam 1–3 jam" if (delta is not None and delta > 20 and c["bmkg_rain"] >= 0.6) else None
+    last = await db.fetchrow("SELECT level FROM risk_scores WHERE kelurahan_code=$1 ORDER BY computed_at DESC LIMIT 1", adm4)
     if persist:
         await db.execute("INSERT INTO risk_scores(kelurahan_code, score, level, components, prediction) VALUES ($1,$2,$3,$4,$5)",
                          adm4, score, level, c, prediction)
-    return {"adm4": adm4, "score": score, "level": level, "components": c, "weights": WEIGHTS,
-            "delta_3h": delta, "prediction": prediction}
+    out = {"adm4": adm4, "score": score, "level": level, "level_num": LEVEL_NUM[level], "components": c, "weights": WEIGHTS,
+           "delta_3h": delta, "prediction": prediction}
+    if persist:
+        from . import living
+        await living.on_risk(adm4, last["level"] if last else None, out)
+    if with_ai:
+        from . import ai_agent
+        try:
+            out["ai"] = ai_agent.compact(await ai_agent.brief(adm4, risk=out))
+            if not prediction and out["ai"]["trend"] == "naik" and out["ai"]["projected_alert_level"] > LEVEL_NUM[level]:
+                out["prediction"] = f"risiko naik dalam {out['ai']['forecast_hours']} jam"
+        except Exception:  # AI must never break risk scoring
+            out["ai"] = None
+    return out
 
 
 @router.get("/{adm4}")

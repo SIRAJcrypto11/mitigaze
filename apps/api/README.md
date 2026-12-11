@@ -22,3 +22,10 @@ auth (magic-link, verify, demo-login, me) · locations · bmkg (earthquakes, wea
 
 ## Production
 Root docker-compose.yml (PostGIS, Redis, API) and apps/api/Dockerfile.
+
+## Wave 2.5 additions (plans 54–81)
+- **Agentic AI layer** (services/ai_agent.py): SNI Jaga OpenAI-compatible gateway (LLM_ENABLED, LLM_API_URL, LLM_API_KEY, LLM_MODEL=local). PII never sent (sanitizer + aggregates only); timeout + circuit breaker; deterministic fallback returns the same JSON schema with mode=deterministic_fallback. Endpoints: GET /api/v1/ai/status, GET /api/v1/ai/brief/{adm4}, POST /api/v1/ai/analyze, GET /api/v1/ai/insight/daily, GET /api/v1/ai/report/{id}, POST /api/v1/ai/override. Risk responses embed an ai brief.
+- **Living system** (services/living.py): monitoring loop (risk recompute, STAC check, heartbeats), GET /api/v1/living/status.
+- **Progressive alert 0–3 + de-escalation**: GET /api/v1/area/{adm4}/status, POST /api/v1/area/{adm4}/deescalate (official), GET /api/v1/area/{adm4}/history, GET /api/v1/status (plan 78 shape).
+- **Report verification flow**: verification_status menunggu / terkonfirmasi_satelit / terverifikasi_relawan / ditolak, audit trail (GET /api/v1/reports/{id}/timeline, owner or volunteer only), GET /api/v1/reports/mine, AI assessment, rate limit 10/10 min, image-only photo URLs.
+- Every response carries X-Correlation-ID; 429/500 use plan 81 copy; no stack traces leak.

@@ -1,7 +1,8 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { Crosshair, Satellite, CloudOff, MapPin } from "lucide-react";
-import { api, ApiError, timeAgo, type Kelurahan, type Report } from "@/lib/api";
+import { api, ApiError, timeAgo, type Kelurahan, type Report, type ReportAi } from "@/lib/api";
+import { AiBadge } from "@/components/living";
 import { enqueue, flushQueue, listQueued } from "@/lib/offlineQueue";
 import { useApp } from "@/lib/store";
 import { Button, EmptyState, ErrorState, Field, ListSkeleton, Notice, SectionTitle, SW, inputCls } from "@/components/ui";
@@ -21,13 +22,15 @@ export default function LaporPage() {
   const [kq, setKq] = useState(""); const [kres, setKres] = useState<Kelurahan[]>([]);
   const [busy, setBusy] = useState(false);
   const [queued, setQueued] = useState(0);
-  const [result, setResult] = useState<{ sat: boolean; text: string } | null>(null);
+  const [result, setResult] = useState<{ sat: boolean; text: string; ai?: ReportAi | null; status?: string } | null>(null);
+  const [mine, setMine] = useState<Report[]>([]);
   const [feed, setFeed] = useState<Report[] | null>(null);
   const [feedErr, setFeedErr] = useState<string | null>(null);
 
   const loadFeed = useCallback(async () => {
     setFeedErr(null);
-    try { setFeed((await api<{ items: Report[] }>("/api/v1/reports?limit=30")).data.items); } catch (e) { setFeedErr(e instanceof ApiError ? e.message : "Gagal memuat"); }
+    try { setFeed((await api<{ items: Report[] }>("/api/v1/reports?limit=30")).data.items); } catch (e) { setFeedErr(e instanceof ApiError && e.status !== 0 ? "Terjadi kesalahan. Coba lagi nanti." : "Mode offline. Data terakhir ditampilkan."); }
+    if (localStorage.getItem("mg:token")) api<{ items: Report[] }>("/api/v1/reports/mine").then((r) => setMine(r.data.items.slice(0, 5))).catch(() => undefined);
   }, []);
   const send = useCallback(async (p: Record<string, unknown>) => { await api("/api/v1/reports", { method: "POST", json: p }); }, []);
   const refreshQueue = useCallback(async () => setQueued((await listQueued().catch(() => [])).length), []);
@@ -53,20 +56,20 @@ export default function LaporPage() {
     setBusy(true); setResult(null);
     try {
       if (!online) throw new ApiError(0, "offline");
-      const { data } = await api<{ verified_by_satellite: boolean; message: string }>("/api/v1/reports", { method: "POST", json: payload });
-      setResult({ sat: data.verified_by_satellite, text: data.message }); toast(data.verified_by_satellite ? "Laporan terkonfirmasi satelit." : "Laporan terkirim. Menunggu verifikasi.");
+      const { data } = await api<{ verified_by_satellite: boolean; message: string; status_label?: string; ai_assessment?: ReportAi | null }>("/api/v1/reports", { method: "POST", json: payload });
+      setResult({ sat: data.verified_by_satellite, text: data.message, ai: data.ai_assessment, status: data.status_label }); toast(data.verified_by_satellite ? "Laporan diterima · Terkonfirmasi Satelit" : "Laporan diterima");
       setDesc(""); setDepth(""); setPhoto(""); loadFeed();
     } catch (e) {
-      if (e instanceof ApiError && e.status === 0) { await enqueue(payload); await refreshQueue(); setResult({ sat: false, text: "Anda offline. Laporan disimpan di perangkat dan dikirim otomatis saat online." }); toast("Laporan disimpan offline.", "info"); }
-      else toast(e instanceof ApiError ? e.message : "Gagal mengirim", "error");
+      if (e instanceof ApiError && e.status === 0) { await enqueue(payload); await refreshQueue(); setResult({ sat: false, text: "Mode offline. Laporan disimpan, dikirim saat online." }); toast("Laporan disimpan di perangkat.", "info"); }
+      else toast(e instanceof ApiError && e.status === 429 ? "Terlalu banyak percobaan. Tunggu sebentar." : e instanceof ApiError && e.status === 422 ? "Periksa isian laporan." : "Laporan gagal dikirim. Periksa koneksi.", "error");
     } finally { setBusy(false); }
   };
 
   return (
     <div className="mx-auto w-full max-w-5xl gap-8 p-4 lg:grid lg:grid-cols-[400px_1fr] lg:p-6">
       <section>
-        <h1 className="text-2xl font-semibold">Lapor kejadian</h1>
-        <p className="mt-1 text-sm text-muted">Tiga langkah: jenis, lokasi, kirim.</p>
+        <h1 className="text-2xl font-semibold">Laporkan kejadian</h1>
+        <p className="mt-1 text-sm text-muted">Jenis, lokasi, kirim. Foto opsional.</p>
         {!signedIn ? <div className="mt-4"><LoginGate why="Laporan dikaitkan ke akun agar bisa diverifikasi dan tidak disalahgunakan." /></div> : (
           <div className="mt-4 space-y-4">
             <fieldset><legend className="mb-1.5 text-sm font-medium">1 · Jenis kejadian</legend>
@@ -80,25 +83,49 @@ export default function LaporPage() {
               {pos && <p className="num mt-2 text-sm"><MapPin className="mr-1.5 inline size-4 text-accent" strokeWidth={SW} />{pos.label}</p>}
               {geoErr && <div className="mt-2"><Notice tone="warn">{geoErr}</Notice></div>}
             </fieldset>
-            <Field label="Keterangan (opsional)"><textarea className={inputCls + " h-24 py-2"} maxLength={1000} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Contoh: air masuk rumah sejak 30 menit lalu" /></Field>
-            <Field label="Tautan foto (opsional)" hint="URL https ke foto kejadian"><input className={inputCls} value={photo} onChange={(e) => setPhoto(e.target.value)} placeholder="https://…" /></Field>
+            <Field label="Keterangan (opsional)"><textarea className={inputCls + " h-24 py-2"} maxLength={200} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Contoh: air setinggi lutut di jalan utama" /></Field>
+            <Field label="Tautan foto (opsional)" hint="https · jpg, png, atau webp"><input className={inputCls} value={photo} onChange={(e) => setPhoto(e.target.value)} placeholder="https://…" /></Field>
             <Button variant="primary" size="lg" className="w-full" onClick={submit} loading={busy}>3 · Kirim laporan</Button>
             {queued > 0 && <Notice tone="warn"><span className="inline-flex items-center gap-2"><CloudOff className="size-4" strokeWidth={SW} />{queued} laporan menunggu dikirim (offline)</span></Notice>}
-            {result && <div role="status" className={"rounded-md border p-3 text-sm " + (result.sat ? "border-success/50 text-success" : "border-line")}>{result.sat && <Satellite className="mr-1.5 inline size-4" strokeWidth={SW} />}{result.text}</div>}
+            {result && (
+              <div role="status" data-testid="report-result" className={"appear rounded-lg border p-3 text-sm " + (result.sat ? "border-success/50" : "border-line")}>
+                <p className={"font-semibold " + (result.sat ? "text-success" : "")}>{result.sat && <Satellite className="mr-1.5 inline size-4" strokeWidth={SW} />}{result.text}{result.status && <span className="font-normal text-muted"> · {result.status}</span>}</p>
+                {result.ai && (
+                  <div className="mt-2 border-t border-line pt-2" data-testid="report-ai">
+                    <AiBadge mode={result.ai.mode} at={result.ai.generated_at} />
+                    <p className="mt-1">{result.ai.summary}</p>
+                    <ul className="mt-1.5 grid gap-1 text-xs text-muted">{result.ai.checks.map((c) => <li key={c.key} className="flex items-center gap-1.5"><span className={"size-1.5 rounded-full " + (c.ok ? "bg-success-dot" : "bg-line")} />{c.label}</li>)}</ul>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {signedIn && mine.length > 0 && (
+          <div className="mt-8" data-testid="my-reports">
+            <SectionTitle>Status laporan saya</SectionTitle>
+            <ul className="mt-2 divide-y divide-line">{mine.map((r) => (
+              <li key={r.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                <span className="min-w-0 truncate capitalize">{r.type.replace("_", " ")} <span className="num text-xs text-muted">· {timeAgo(r.created_at)}</span></span>
+                <span className={"inline-flex shrink-0 items-center gap-1.5 text-xs font-medium " + (r.verification_status === "terkonfirmasi_satelit" || r.verification_status === "terverifikasi_relawan" ? "text-success" : r.verification_status === "ditolak" ? "text-danger" : "text-warning")}>
+                  <span className={"size-1.5 rounded-full " + (r.verification_status === "ditolak" ? "bg-danger-dot" : r.verification_status === "menunggu" ? "bg-warning-dot" : "bg-success-dot")} />{r.status_label}
+                </span>
+              </li>))}
+            </ul>
           </div>
         )}
       </section>
       <section className="mt-10 lg:mt-0">
         <SectionTitle aside={<span className="text-xs text-muted">7 hari terakhir</span>}>Laporan komunitas</SectionTitle>
-        {feedErr ? <div className="mt-3"><ErrorState message={feedErr} onRetry={loadFeed} /></div> : feed === null ? <ListSkeleton /> : feed.length === 0 ? <EmptyState title="Belum ada laporan." body="Jadilah yang pertama melaporkan kondisi di sekitar Anda." /> : (
+        {feedErr ? <div className="mt-3"><ErrorState message={feedErr} onRetry={loadFeed} /></div> : feed === null ? <ListSkeleton /> : feed.length === 0 ? <EmptyState title="Belum ada laporan" body="Laporkan kondisi di sekitar Anda." /> : (
           <ul className="divide-y divide-line" data-testid="report-feed">
             {feed.map((r) => (
               <li key={r.id} className="appear flex items-start gap-3 py-3">
-                <span aria-hidden className={"mt-1.5 size-2 shrink-0 rounded-full " + (r.verified_by_satellite ? "bg-success" : r.status === "verified" ? "bg-ink" : "bg-accent")} />
+                <span aria-hidden className={"mt-1.5 size-2 shrink-0 rounded-full " + (r.verified_by_satellite ? "bg-success-dot" : r.status === "verified" ? "bg-info" : "bg-warning-dot")} />
                 <div className="min-w-0 flex-1">
                   <div className="flex justify-between gap-3"><span className="text-sm font-medium capitalize">{r.type.replace("_", " ")}</span><span className="num shrink-0 text-xs text-muted">{timeAgo(r.created_at)}</span></div>
                   {r.description && <p className="mt-0.5 line-clamp-2 text-sm text-muted">{r.description}</p>}
-                  <p className={"mt-1 inline-flex items-center gap-1.5 text-xs font-medium " + (r.verified_by_satellite ? "text-success" : "text-muted")}>{r.verified_by_satellite && <Satellite className="size-3.5" strokeWidth={SW} />}{r.verified_by_satellite ? "Terkonfirmasi Satelit" : r.status === "verified" ? "Terverifikasi relawan" : "Menunggu verifikasi"}<span className="num font-normal">· {Math.round(r.confidence * 100)}%</span></p>
+                  <p className={"mt-1 inline-flex items-center gap-1.5 text-xs font-medium " + (r.verified_by_satellite ? "text-success" : "text-muted")}>{r.verified_by_satellite && <Satellite className="size-3.5" strokeWidth={SW} />}{r.status_label || (r.verified_by_satellite ? "Terkonfirmasi Satelit" : r.status === "verified" ? "Terverifikasi" : "Menunggu")}<span className="num font-normal">· {Math.round(r.confidence * 100)}%</span></p>
                 </div>
               </li>
             ))}

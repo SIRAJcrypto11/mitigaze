@@ -5,6 +5,7 @@ import { api, ApiError, fmtWib, type Alert, type Kelurahan } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import { Button, ConfirmDialog, EmptyState, ErrorState, Field, ListSkeleton, Notice, SectionTitle, StatusDot, SW, Toggle, inputCls } from "@/components/ui";
 import { LoginGate } from "@/components/LoginGate";
+import { AIInsightCard, type AiBrief } from "@/components/living";
 
 const FILTERS = [["semua", "Semua"], ["bahaya", "Bahaya"], ["siaga", "Siaga"], ["waspada", "Waspada"]] as const;
 const CH_ICON = { push: Smartphone, whatsapp: MessageCircle, email: Mail };
@@ -14,6 +15,11 @@ export default function AlertsPage() {
   const [items, setItems] = useState<Alert[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
+  const [brief, setBrief] = useState<AiBrief | null>(null);
+  useEffect(() => {
+    (localStorage.getItem("mg:token") ? api<{ subscribed?: boolean; kelurahan_code?: string }>("/api/v1/alerts/subscribe").catch(() => null) : Promise.resolve(null))
+      .then((r) => api<AiBrief>("/api/v1/ai/brief/" + ((r && r.data.kelurahan_code) || "31.75.03.1001"))).then((r) => setBrief(r.data)).catch(() => undefined);
+  }, []);
   const load = useCallback(async () => {
     setErr(null);
     try { const r = await api<{ items: Alert[] }>("/api/v1/alerts?limit=100"); setItems(r.data.items); setStale(r.stale); }
@@ -26,15 +32,16 @@ export default function AlertsPage() {
     <div className="mx-auto w-full max-w-5xl gap-8 p-4 lg:grid lg:grid-cols-[1fr_340px] lg:p-6">
       <section>
         <h1 className="text-2xl font-semibold">Peringatan</h1>
-        <p className="mt-1 text-sm text-muted">Hanya peringatan dalam geofence. Diurutkan menurut keparahan.</p>
+        <p className="mt-1 text-sm text-muted">Dalam geofence Anda · urut keparahan.</p>
+        {brief && <div className="mt-4"><p className="mb-1.5 text-sm font-medium">Langkah pencegahan · {brief.kelurahan}</p><AIInsightCard ai={brief} testId="ai-brief-alerts" /></div>}
         <div className="mt-4 flex gap-1.5 overflow-x-auto" role="tablist">
           {FILTERS.map(([k, l]) => (
             <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)} className={"motion h-9 shrink-0 rounded-md border px-3 text-sm " + (filter === k ? "border-ink/40 bg-raised font-medium" : "border-line text-muted")}>{l}</button>
           ))}
         </div>
-        {stale && <div className="mt-3"><Notice tone="warn">Menampilkan peringatan tersimpan — data mungkin tertunda.</Notice></div>}
+        {stale && <div className="mt-3"><Notice tone="warn">Mode offline. Data terakhir ditampilkan.</Notice></div>}
         <div className="mt-2">
-          {err ? <div className="mt-3"><ErrorState message={err} onRetry={load} /></div> : items === null ? <ListSkeleton /> : shown.length === 0 ? <EmptyState title="Tidak ada peringatan aktif di sekitar Anda." body="Kami akan memberi tahu jika risiko di lokasi Anda naik." /> : (
+          {err ? <div className="mt-3"><ErrorState message={err} onRetry={load} /></div> : items === null ? <ListSkeleton /> : shown.length === 0 ? <EmptyState title="Tidak ada peringatan aktif" body="Wilayah Anda aman saat ini." /> : (
             <ul className="divide-y divide-line" data-testid="alert-list">
               {shown.map((a) => (
                 <li key={a.id} className="appear py-4">

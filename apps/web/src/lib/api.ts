@@ -37,6 +37,7 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
     if (method === "GET") {
       try { localStorage.setItem(cacheKey, JSON.stringify(body)); } catch { /* quota */ }
     }
+    try { if (method === "GET") localStorage.setItem("mg:last-sync", new Date().toISOString()); } catch { /* storage full */ }
     const stale = !!(body && typeof body === "object" && ("delayed" in body ? (body as { delayed?: boolean }).delayed : false));
     return { data: body as T, stale };
   } catch (e) {
@@ -45,7 +46,7 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
       const c = typeof window !== "undefined" ? localStorage.getItem(cacheKey) : null;
       if (c) return { data: JSON.parse(c) as T, stale: true };
     }
-    throw new ApiError(0, "Tidak dapat terhubung. Periksa koneksi Anda.");
+    throw new ApiError(0, "Mode offline. Data terakhir ditampilkan.");
   }
 }
 
@@ -67,7 +68,7 @@ export function fmtWib(iso?: string | null): string {
 
 export interface Kelurahan { adm4: string; kelurahan: string; kecamatan: string; kotkab: string; provinsi: string; lat: number; lon: number; }
 export interface RiskComponents { bmkg_rain: number; sar_flood_area: number; citizen_reports: number; history: number; raw: Record<string, number>; }
-export interface Risk { adm4: string; score: number; level: Level; components: RiskComponents; delta_3h: number | null; prediction: string | null; }
+export interface Risk { adm4: string; score: number; level: Level; level_num?: number; components: RiskComponents; delta_3h: number | null; prediction: string | null; ai?: import("@/components/living").AiBrief | null; }
 export interface Alert {
   id: string; level: Exclude<Level, "normal">; hazard: string; title: string; message_short: string; message_long: string;
   kelurahan_codes: string[]; starts_at: string; ends_at: string | null; source: string; sequence: number;
@@ -76,5 +77,8 @@ export interface Alert {
 export interface Report {
   id: string; type: string; description: string | null; status: string; verified_by_satellite: boolean; confidence: number;
   kelurahan_code: string | null; created_at: string; lat: number; lon: number; verification_label: string;
+  verification_status?: "menunggu" | "terkonfirmasi_satelit" | "terverifikasi_relawan" | "ditolak"; status_label?: string; ai_assessment?: ReportAi | null;
 }
 export interface Quake { event_id: string; magnitude: number; depth_km: number; lat: number; lon: number; location: string; felt?: string; tsunami_potential?: string; occurred_at: string; }
+
+export interface ReportAi { label: string; verdict: "kuat" | "perlu_tinjau" | "meragukan"; score: number; summary: string; checks: { key: string; label: string; ok: boolean }[]; mode: string; generated_at: string }

@@ -43,17 +43,18 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView({ theme, vi
     const m = map.current;
     if (!m || !m.isStyleLoaded()) return;
     const danger = cssVar("--danger"), accent = cssVar("--accent"), success = cssVar("--success"), ink = cssVar("--ink"), canvas = cssVar("--canvas"), muted = cssVar("--muted");
-    const op = parseFloat(cssVar("--flood-opacity")) || 0.4;
+    const op = parseFloat(cssVar("--flood-opacity")) || 0.25;
+    const floodFill = cssVar("--flood-fill"), floodLine = cssVar("--flood-line"), warn = cssVar("--warning-dot"), dangerDot = cssVar("--danger-dot"), okDot = cssVar("--success-dot");
     for (const k of LAYERS) {
       const fc = data.current[k] || { type: "FeatureCollection", features: [] };
       const src = m.getSource(k) as GeoJSONSource | undefined;
       if (src) src.setData(fc); else m.addSource(k, { type: "geojson", data: fc });
     }
     const add = (spec: Parameters<MLMap["addLayer"]>[0]) => { if (!m.getLayer(spec.id)) m.addLayer(spec); };
-    add({ id: "risk-fill", type: "fill", source: "risk-zones", paint: { "fill-color": ["match", ["get", "level"], "bahaya", danger, "siaga", accent, "waspada", accent, success], "fill-opacity": ["match", ["get", "level"], "normal", 0.06, 0.14] } });
-    add({ id: "risk-line", type: "line", source: "risk-zones", paint: { "line-color": ["match", ["get", "level"], "bahaya", danger, "siaga", accent, "waspada", accent, muted], "line-width": 1, "line-dasharray": [2, 2] } });
-    add({ id: "flood-fill", type: "fill", source: "flood", paint: { "fill-color": danger, "fill-opacity": op } });
-    add({ id: "flood-line", type: "line", source: "flood", paint: { "line-color": danger, "line-width": 1.5 } });
+    add({ id: "risk-fill", type: "fill", source: "risk-zones", paint: { "fill-color": ["match", ["get", "level"], "bahaya", danger, "siaga", warn, "waspada", warn, okDot], "fill-opacity": ["match", ["get", "level"], "normal", 0.06, 0.14] } });
+    add({ id: "risk-line", type: "line", source: "risk-zones", paint: { "line-color": ["match", ["get", "level"], "bahaya", danger, "siaga", warn, "waspada", warn, muted], "line-width": 1, "line-dasharray": [2, 2] } });
+    add({ id: "flood-fill", type: "fill", source: "flood", paint: { "fill-color": floodFill, "fill-opacity": ["case", ["boolean", ["feature-state", "hover"], false], Math.min(0.6, op + 0.15), op] } });
+    add({ id: "flood-line", type: "line", source: "flood", paint: { "line-color": floodLine, "line-width": 2 } });
     add({ id: "evacuation-pt", type: "circle", source: "evacuation", paint: { "circle-radius": 7, "circle-color": success, "circle-stroke-color": canvas, "circle-stroke-width": 2 } });
     add({ id: "earthquakes-pt", type: "circle", source: "earthquakes", paint: { "circle-radius": ["interpolate", ["linear"], ["get", "magnitude"], 3, 5, 5, 10, 7, 18], "circle-color": danger, "circle-opacity": 0.25, "circle-stroke-color": danger, "circle-stroke-width": 1.5 } });
     add({ id: "reports-pt", type: "circle", source: "reports", paint: { "circle-radius": 6, "circle-color": ["case", ["get", "verified_by_satellite"], success, ["==", ["get", "status"], "verified"], ink, accent], "circle-stroke-color": canvas, "circle-stroke-width": 2 } });
@@ -72,7 +73,10 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView({ theme, vi
       if (typeof ml.setWorkerUrl === "function") ml.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
       if (cancelled || !el.current) return;
       try {
-        const m = new ml.Map({ container: el.current, style: STYLE[theme], center: [106.86, -6.22], zoom: 11, attributionControl: false, dragRotate: false });
+        const m = new ml.Map({ container: el.current, style: STYLE[theme], center: [106.86, -6.22], zoom: 11, attributionControl: false, dragRotate: false, canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true } });
+        const ro = new ResizeObserver(() => m.resize());
+        ro.observe(el.current);
+        m.once("remove", () => ro.disconnect());
         map.current = m;
         m.addControl(new ml.NavigationControl({ showCompass: false }), "bottom-right");
         let styled = false;
@@ -91,7 +95,7 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView({ theme, vi
           m.getCanvas().style.cursor = m.queryRenderedFeatures(e.point, { layers }).length ? "pointer" : "";
         });
       } catch {
-        setGlError("Peta tidak dapat dimuat di perangkat ini (WebGL tidak tersedia). Data tetap tersedia di daftar.");
+        setGlError("Peta gagal dimuat. Coba lagi.");
         cb.current.onState?.({ loading: false, error: "webgl", stale: false, counts: {} });
       }
     })();
@@ -120,7 +124,7 @@ export const MapView = forwardRef<MapHandle, Props>(function MapView({ theme, vi
         else failed++;
       });
       paint();
-      cb.current.onState?.({ loading: false, error: failed === LAYERS.length ? "Gagal memuat lapisan peta." : null, stale: stale || (failed > 0 && failed < LAYERS.length), counts });
+      cb.current.onState?.({ loading: false, error: failed === LAYERS.length ? "Peta gagal dimuat. Coba lagi." : null, stale: stale || (failed > 0 && failed < LAYERS.length), counts });
     })();
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

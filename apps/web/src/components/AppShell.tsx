@@ -6,12 +6,14 @@ import { Map, Bell, Megaphone, User, ShieldCheck, WifiOff, CheckCircle2, AlertTr
 import { useApp, RANK } from "@/lib/store";
 import { BrandMark, Wordmark } from "./BrandMark";
 import { SW } from "./ui";
+import { LivingPulse } from "./living";
+import { timeAgo } from "@/lib/api";
 
 const NAV = [
   { href: "/", label: "Peta", icon: Map },
-  { href: "/alerts", label: "Alerts", icon: Bell },
-  { href: "/lapor", label: "Lapor", icon: Megaphone },
-  { href: "/saya", label: "Saya", icon: User },
+  { href: "/alerts", label: "Alert", icon: Bell },
+  { href: "/lapor", label: "Laporan", icon: Megaphone },
+  { href: "/saya", label: "Profil", icon: User },
 ];
 
 export const ATTRIBUTION = "Citra banjir: Sentinel-1 (ESA/Copernicus) · Data cuaca & gempa: BMKG · Peta dasar: OpenStreetMap";
@@ -32,6 +34,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { online, toasts, role, userName } = useApp();
   const showOfficial = RANK[role] >= RANK.volunteer;
   const isMap = path === "/";
+  const lastSync = typeof window !== "undefined" ? localStorage.getItem("mg:last-sync") : null;
 
   useEffect(() => {
     if ("serviceWorker" in navigator && process.env.NODE_ENV === "production") {
@@ -56,8 +59,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Link>
           ))}
         </nav>
-        <div className="border-t border-line p-4 text-xs text-muted">
-          <div className="flex items-center gap-2"><span className={"size-2 rounded-full " + (online ? "bg-success" : "bg-danger")} />{online ? "Terhubung" : "Offline"}</div>
+        <div className="space-y-3 border-t border-line p-4 text-xs text-muted">
+          <LivingPulse />
+          <div className="flex items-center gap-2"><span className={"size-2 rounded-full " + (online ? "bg-success-dot" : "bg-danger-dot")} />{online ? "Terhubung" : "Mode offline"}</div>
           <div className="mt-1 truncate">{role === "public" ? "Belum masuk" : (userName || "Pengguna") + " · " + role}</div>
         </div>
       </aside>
@@ -66,11 +70,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* Mobile header */}
         <header className="sticky top-0 z-40 flex h-12 items-center justify-between border-b border-line bg-canvas/95 px-3 backdrop-blur lg:hidden">
           <Link href="/" className="flex items-center gap-2"><BrandMark size={22} /><Wordmark /></Link>
-          <span className="flex items-center gap-2 text-xs text-muted"><span className={"size-2 rounded-full " + (online ? "bg-success" : "bg-danger")} />{online ? "Live" : "Offline"}</span>
+          {online ? <LivingPulse variant="inline" /> : <span className="flex items-center gap-2 text-xs text-muted"><span className="size-2 rounded-full bg-danger-dot" />Offline</span>}
         </header>
         {!online && (
-          <div role="status" className="flex items-center gap-2 border-b border-accent/40 bg-accent/10 px-3 py-2 text-sm text-accent">
-            <WifiOff className="size-4" strokeWidth={SW} />Anda offline. Menampilkan data tersimpan; laporan akan dikirim saat online.
+          <div role="status" data-testid="offline-banner" className="flex items-center gap-2 border-b border-line bg-raised px-3 py-2 text-sm text-warning">
+            <WifiOff className="size-4 shrink-0" strokeWidth={SW} /><span className="min-w-0 truncate">Mode offline · Data terakhir {lastSync ? timeAgo(lastSync) : "tersimpan"}</span>
           </div>
         )}
         <main id="main" className={"flex min-h-0 flex-1 flex-col " + (isMap ? "" : "pb-[calc(var(--nav-h)+var(--safe-b))] lg:pb-0")}>

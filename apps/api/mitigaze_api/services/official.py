@@ -17,7 +17,7 @@ async def audit(p, action, target, details=None):
 
 @router.get("/verification-queue")
 async def queue(p: Principal = Depends(require("volunteer"))):
-    rows = await db.fetch("""SELECT id, type, description, photo_url, status, confidence, kelurahan_code, created_at, ST_Y(geom) lat, ST_X(geom) lon
+    rows = await db.fetch("""SELECT id, type, description, photo_url, status, confidence, kelurahan_code, created_at, ai_assessment, ST_Y(geom) lat, ST_X(geom) lon
                              FROM reports WHERE status='pending' ORDER BY created_at LIMIT 200""")
     return {"items": [dict(r) for r in rows], "count": len(rows)}
 
@@ -27,7 +27,8 @@ async def overview(p: Principal = Depends(require("official"))):
     return {
         "active_alerts": [dict(r) for r in await db.fetch("SELECT level, count(*) n FROM alerts WHERE ends_at IS NULL OR ends_at > now() GROUP BY level")],
         "reports_24h": [dict(r) for r in await db.fetch("SELECT status, verified_by_satellite, count(*) n FROM reports WHERE created_at > now() - interval '24 hours' GROUP BY 1,2")],
-        "flood_polygons_72h": dict(await db.fetchrow("SELECT count(*) n, COALESCE(sum(area_km2),0) area_km2 FROM flood_polygons WHERE acquired_at > now() - interval '72 hours'")),
+        "flood_polygons_72h": dict(await db.fetchrow("""SELECT count(*) n, COALESCE(sum(area_km2),0)::float area_km2 FROM flood_polygons WHERE is_active
+                   AND (acquired_at > now() - interval '72 hours' OR (created_at > now() - interval '72 hours' AND COALESCE(metadata->>'seed','') <> 'history'))""")),
         "top_risk": [dict(r) for r in await db.fetch("""SELECT DISTINCT ON (kelurahan_code) kelurahan_code, score, level, prediction, computed_at FROM risk_scores
                                                          ORDER BY kelurahan_code, computed_at DESC""")],
         "recovery": [dict(r) for r in await db.fetch("SELECT DISTINCT ON (kelurahan_code) kelurahan_code, status, notes, updated_at FROM recovery_status ORDER BY kelurahan_code, updated_at DESC")],

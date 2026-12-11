@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Check, X, RefreshCw } from "lucide-react";
 import { api, ApiError, timeAgo, type Kelurahan, type Report, type Level } from "@/lib/api";
 import { useApp, RANK } from "@/lib/store";
+import { AiBadge, SourceStatusList, useLiving, LevelBadge, modeLabel, type AreaStatus } from "@/components/living";
 import { Button, ConfirmDialog, EmptyState, ErrorState, Field, ListSkeleton, Notice, SectionTitle, StatusDot, SW, inputCls } from "@/components/ui";
 
 interface Check_ { name: string; ok: boolean; latency_ms: number; error?: string; detail?: unknown; }
@@ -24,6 +25,7 @@ export default function OfficialPage() {
     <div className="mx-auto w-full max-w-6xl p-4 lg:p-6">
       <header className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4"><div><h1 className="text-2xl font-semibold">Dashboard Resmi</h1><p className="mt-1 text-sm text-muted">Peran: {role}. Semua tindakan tercatat di audit log.</p></div></header>
       {isOfficial && <Stats />}
+      {isOfficial && <AdminMinimal />}
       <div className="mt-6 grid gap-8 lg:grid-cols-[1fr_380px]">
         <div className="space-y-8"><Queue />{isOfficial && <Recovery />}</div>
         <div className="space-y-8">{isOfficial ? <Publish /> : <Notice>Publikasi alert hanya untuk petugas BPBD.</Notice>}{isOfficial && <Health />}</div>
@@ -152,6 +154,61 @@ function Health() {
           {m && <tr><td className="py-2">Cache hit</td><td /><td className="num py-2 text-right">{Math.round(m.cache.hit_ratio * 100)}%</td></tr>}
         </tbody></table>
       )}
+    </section>
+  );
+}
+
+
+const WATCH = [
+  { adm4: "31.75.03.1001", name: "Kampung Melayu" }, { adm4: "32.75.01.1001", name: "Bekasijaya" },
+  { adm4: "33.74.02.1001", name: "Bandarharjo" }, { adm4: "17.71.03.1001", name: "Berkas" },
+];
+
+/** Plan 73: minimal proof-of-life for judges — data sources, alerts, delivery, DLQ, AI mode, daily AI insight, de-escalation. */
+function AdminMinimal() {
+  const { data } = useLiving(30000);
+  const { toast } = useApp();
+  const [daily, setDaily] = useState<{ headline: string; focus: string[]; mode: string; generated_at: string } | null>(null);
+  const [areas, setAreas] = useState<AreaStatus[]>([]);
+  const [target, setTarget] = useState<AreaStatus | null>(null);
+  const loadAreas = useCallback(() => Promise.all(WATCH.map((w) => api<AreaStatus>("/api/v1/area/" + w.adm4 + "/status").then((r) => r.data).catch(() => null))).then((x) => setAreas(x.filter(Boolean) as AreaStatus[])), []);
+  useEffect(() => { api<{ headline: string; focus: string[]; mode: string; generated_at: string }>("/api/v1/ai/insight/daily").then((r) => setDaily(r.data)).catch(() => undefined); loadAreas(); }, [loadAreas]);
+  if (!data) return <div className="mt-6 skel h-40" />;
+  const tiles: [string, string][] = [
+    ["Alert aktif", String(data.active_alerts_total)], ["Laporan terverifikasi 24j", String(data.verified_reports_24h)],
+    ["Delivery 24j", data.delivery_success_24h === null ? "—" : Math.round(data.delivery_success_24h * 100) + "%"], ["DLQ", String(data.dlq_size)],
+  ];
+  return (
+    <section className="mt-6 grid gap-6 rounded-lg border border-line bg-surface p-4 lg:grid-cols-3" data-testid="admin-minimal">
+      <div>
+        <SectionTitle aside={<span className="num text-xs text-muted">uptime {Math.floor(data.uptime_s / 3600)}j {Math.floor((data.uptime_s % 3600) / 60)}m</span>}>Sumber data</SectionTitle>
+        <SourceStatusList data={data} />
+        <p className="num mt-2 text-xs text-muted">Loop pemantauan · {data.loop?.last_run ? timeAgo(data.loop.last_run) : "—"} · AI {modeLabel(data.ai.mode)}</p>
+      </div>
+      <div>
+        <SectionTitle>Bukti sistem hidup</SectionTitle>
+        <dl className="mt-2 grid grid-cols-2 gap-3">{tiles.map(([k, v]) => <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className="num text-xl font-semibold">{v}</dd></div>)}</dl>
+        {daily && (
+          <div className="mt-3 border-t border-line pt-3" data-testid="daily-insight">
+            <AiBadge mode={daily.mode} at={daily.generated_at} />
+            <p className="mt-1 text-sm font-semibold">{daily.headline}</p>
+            <ul className="mt-1 space-y-0.5 text-xs text-muted">{daily.focus.slice(0, 3).map((f) => <li key={f} className="truncate">{f}</li>)}</ul>
+          </div>
+        )}
+      </div>
+      <div>
+        <SectionTitle>Status wilayah · de-eskalasi</SectionTitle>
+        <ul className="mt-1 divide-y divide-line" data-testid="area-watch">{areas.map((a) => (
+          <li key={a.adm4} className="flex items-center justify-between gap-2 py-2 text-sm">
+            <span className="min-w-0 truncate">{a.kelurahan}</span>
+            <span className="flex shrink-0 items-center gap-2"><LevelBadge level={a.level} className="text-xs" />
+              {a.level_num >= 1 && <Button size="sm" variant="secondary" onClick={() => setTarget(a)}>Turunkan</Button>}</span>
+          </li>))}
+        </ul>
+      </div>
+      <ConfirmDialog open={!!target} title={"Nyatakan aman · " + (target?.kelurahan ?? "")} body="Alert aktif di wilayah ini diakhiri dan warga melihat status Aman · Risiko menurun. Tercatat di audit log."
+        confirmLabel="Nyatakan aman" onClose={() => setTarget(null)}
+        onConfirm={async () => { if (!target) return; try { await api("/api/v1/area/" + target.adm4 + "/deescalate", { method: "POST", json: { to_level: "normal", note: "Air surut" } }); toast("Status diturunkan ke Normal."); loadAreas(); } catch { toast("Terjadi kesalahan. Coba lagi nanti.", "error"); } setTarget(null); }} />
     </section>
   );
 }

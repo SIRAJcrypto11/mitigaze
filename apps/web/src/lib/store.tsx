@@ -17,8 +17,8 @@ const AppCtx = createContext<Ctx | null>(null);
 function systemDark() { return typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches; }
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<ThemePref>("dark");
-  const [resolvedTheme, setResolved] = useState<"dark" | "light">("dark");
+  const [theme, setThemeState] = useState<ThemePref>("light");
+  const [resolvedTheme, setResolved] = useState<"dark" | "light">("light");
   const [role, setRole] = useState<Role>("public");
   const [userName, setUserName] = useState<string | null>(null);
   const [online, setOnline] = useState(true);
@@ -47,10 +47,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const pref = (localStorage.getItem("mg:theme") as ThemePref) || "dark";
+    const pref = (localStorage.getItem("mg:theme") as ThemePref) || "light";
     setThemeState(pref); apply(pref);
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const onMq = () => { if ((localStorage.getItem("mg:theme") || "dark") === "system") apply("system"); };
+    const onMq = () => { if ((localStorage.getItem("mg:theme") || "light") === "system") apply("system"); };
     mq.addEventListener("change", onMq);
     setOnline(navigator.onLine);
     const on = () => setOnline(true), off = () => setOnline(false);

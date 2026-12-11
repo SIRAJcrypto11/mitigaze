@@ -18,14 +18,14 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   width: "device-width", initialScale: 1, viewportFit: "cover",
-  themeColor: [{ media: "(prefers-color-scheme: dark)", color: "#0F1419" }, { media: "(prefers-color-scheme: light)", color: "#F7F8FA" }],
+  themeColor: [{ media: "(prefers-color-scheme: dark)", color: "#0F1419" }, { media: "(prefers-color-scheme: light)", color: "#F8FAFC" }],
 };
 
-const themeInit = "try{var p=localStorage.getItem('mg:theme')||'dark';var r=p==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p;document.documentElement.dataset.theme=r}catch(e){document.documentElement.dataset.theme='dark'}";
+const themeInit = "try{var p=localStorage.getItem('mg:theme')||'light';var r=p==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p;document.documentElement.dataset.theme=r}catch(e){document.documentElement.dataset.theme='light'}";
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="id" data-theme="dark" className={geist.variable + " " + geistMono.variable} suppressHydrationWarning>
+    <html lang="id" data-theme="light" className={geist.variable + " " + geistMono.variable} suppressHydrationWarning>
       <head><script dangerouslySetInnerHTML={{ __html: themeInit }} /></head>
       <body>
         <AppProvider><AppShell>{children}</AppShell></AppProvider>

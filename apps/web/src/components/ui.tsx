@@ -11,8 +11,8 @@ const DOT: Record<Level, string> = { normal: "bg-success", waspada: "bg-accent",
 export function StatusDot({ level, className = "" }: { level: Level; className?: string }) {
   return (
     <span className={"inline-flex items-center gap-2 text-sm font-medium " + className}>
-      <span aria-hidden className={"inline-block size-2 rounded-full " + DOT[level] + (level === "siaga" ? " ring-2 ring-accent/40" : "")} />
-      <span className={level === "bahaya" ? "text-danger" : level === "normal" ? "text-ink" : "text-accent"}>{LEVEL_LABEL[level]}</span>
+      <span aria-hidden className={"inline-block size-2 rounded-full " + DOT[level] + (level === "siaga" ? " ring-2 ring-warning-dot/40" : "")} />
+      <span className={level === "bahaya" ? "text-danger" : level === "normal" ? "text-success" : "text-warning"}>{LEVEL_LABEL[level]}</span>
     </span>
   );
 }
