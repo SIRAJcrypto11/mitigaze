@@ -1,0 +1,22 @@
+-- MitiGaze edge API (Cloudflare D1, free tier). Mirrors apps/api/migrations at document level.
+CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, role TEXT NOT NULL, display_name TEXT, email_hash TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS magic_links (token TEXT PRIMARY KEY, email_hash TEXT NOT NULL, expires_at TEXT NOT NULL, used INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS polygons (id TEXT PRIMARY KEY, adm4 TEXT, scene_id TEXT, acquired_at TEXT, created_at TEXT NOT NULL, area_km2 REAL, confidence REAL, geom TEXT NOT NULL, seed TEXT, active INTEGER DEFAULT 1, method TEXT);
+CREATE INDEX IF NOT EXISTS idx_poly_created ON polygons(created_at);
+CREATE TABLE IF NOT EXISTS scenes (id TEXT PRIMARY KEY, acquired_at TEXT, orbit TEXT, polarization TEXT, fetched_at TEXT NOT NULL, source TEXT DEFAULT 'cdse-stac');
+CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, user_id TEXT, lat REAL, lon REAL, type TEXT, description TEXT, photo_url TEXT, status TEXT DEFAULT 'pending', sat INTEGER DEFAULT 0, polygon_id TEXT, confidence REAL DEFAULT 0.3, adm4 TEXT, created_at TEXT NOT NULL, verified_at TEXT, verified_by TEXT, ai TEXT, public_visible INTEGER DEFAULT 1);
+CREATE INDEX IF NOT EXISTS idx_rep_created ON reports(created_at);
+CREATE TABLE IF NOT EXISTS report_events (id TEXT PRIMARY KEY, report_id TEXT, from_status TEXT, to_status TEXT, actor TEXT, actor_id TEXT, note TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS alerts (id TEXT PRIMARY KEY, level TEXT, hazard TEXT, title TEXT, message_short TEXT, message_long TEXT, adm4s TEXT, geom TEXT, starts_at TEXT, ends_at TEXT, source TEXT, sequence INTEGER DEFAULT 1, metadata TEXT, evac TEXT, created_at TEXT NOT NULL, recipients INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS risk_scores (adm4 TEXT, score REAL, level TEXT, components TEXT, prediction TEXT, computed_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_risk ON risk_scores(adm4, computed_at);
+CREATE TABLE IF NOT EXISTS forecasts (adm4 TEXT, forecast_at TEXT, weather_desc TEXT, rain_mm REAL, temp REAL, source TEXT, fetched_at TEXT, PRIMARY KEY (adm4, forecast_at));
+CREATE TABLE IF NOT EXISTS area_events (id TEXT PRIMARY KEY, adm4 TEXT, from_level TEXT, to_level TEXT, direction TEXT, reason TEXT, actor TEXT, message TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS prefs (user_id TEXT PRIMARY KEY, doc TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS locations (id TEXT PRIMARY KEY, user_id TEXT, adm4 TEXT, radius_m INTEGER, is_primary INTEGER, label TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS family (id TEXT PRIMARY KEY, user_id TEXT, name TEXT, phone_masked TEXT, opted_in INTEGER DEFAULT 0, token TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS push_subs (endpoint TEXT PRIMARY KEY, user_id TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS recovery (adm4 TEXT, status TEXT, notes TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS ai_overrides (adm4 TEXT, risk_level TEXT, note TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS audit_log (id TEXT PRIMARY KEY, actor_id TEXT, role TEXT, action TEXT, target TEXT, details TEXT, created_at TEXT);

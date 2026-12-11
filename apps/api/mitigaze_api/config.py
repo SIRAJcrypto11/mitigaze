@@ -12,7 +12,8 @@ class Settings(BaseSettings):
     jwt_ttl_minutes: int = 60 * 24 * 7
     pii_key: str = ""  # Fernet key (urlsafe base64, 32 bytes). Generated dev key used if empty.
     demo_mode: bool = True  # enables demo quick-login + magic-link token echo when no mail provider
-    cors_origins: str = "https://mitigaze.snishop.com,http://localhost:3000"
+    cors_origins: str = "https://mitigaze.snishop.com,https://mitigaze.pages.dev,http://localhost:3000,http://127.0.0.1:3000"
+    cors_origin_regex: str = r"https://([a-z0-9-]+\.)?mitigaze\.pages\.dev"
     public_base_url: str = "https://mitigaze.snishop.com"
     pollers_enabled: bool = True
     auto_alert_enabled: bool = True

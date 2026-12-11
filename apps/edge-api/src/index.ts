@@ -1,0 +1,375 @@
+// MitiGaze edge API — Cloudflare Worker (free tier) implementing the apps/api /api/v1 contract on D1.
+import {
+  Env, KELS, KMAP, HOTSPOTS, EVAC, LEVEL_NUM, LEVEL_LABEL, STARTED, H, now, ago, uid, all, one, run, kvGet, kvSet, haversine, nearestKel, circle, pointInRing, minDistToRing, ringOf,
+  quakes, weather, fetchJson, stacSearch, floodPolygon, seedHistory, activePolygons, computeRisk, areaStatus, deescalate, brief, compact, assessReport, dailyInsight, aiStatus, aiCfg, breakers, HttpError, centroidOf,
+} from "./core";
+import { shim } from "./db";
+export { MitiStore } from "./db";
+
+const ATTR: Record<string, string> = { flood: "Citra banjir: Sentinel-1 (ESA/Copernicus)", bmkg: "Data cuaca & gempa: BMKG", osm: "Peta dasar: © OpenStreetMap contributors" };
+const DISCLAIMER = "MitiGaze bukan pengganti peringatan resmi BMKG/BNPB/BPBD.";
+const RANK: Record<string, number> = { public: 0, citizen: 1, volunteer: 2, official: 3, admin: 4 };
+const STATUS_LABEL: Record<string, string> = { menunggu: "Menunggu", terkonfirmasi_satelit: "Terkonfirmasi Satelit", terverifikasi_relawan: "Terverifikasi", ditolak: "Ditolak" };
+const ERR: Record<number, string> = { 429: "Terlalu banyak percobaan. Tunggu sebentar.", 500: "Terjadi kesalahan. Coba lagi nanti." };
+const TYPES = ["banjir", "genangan", "longsor", "gempa", "pohon_tumbang", "jalan_putus", "lainnya"];
+const TYPE_ALIAS: Record<string, string> = { flood: "banjir", inundation: "genangan", road_blocked: "jalan_putus", jalan_terputus: "jalan_putus", other: "lainnya" };
+const IMG = /^https:\/\/[^\s?#]+\.(jpe?g|png|webp)(\?[^\s#]*)?$/i;
+
+// ---------- JWT (HS256, WebCrypto) ----------
+const b64u = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b as ArrayBuffer))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const ub64u = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+async function key(env: Env) { return crypto.subtle.importKey("raw", new TextEncoder().encode(env.JWT_SECRET || "dev-only-change-me"), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]); }
+async function sign(env: Env, p: Record<string, unknown>) {
+  const h = b64u(new TextEncoder().encode(JSON.stringify({ alg: "HS256", typ: "JWT" }))), b = b64u(new TextEncoder().encode(JSON.stringify({ ...p, exp: Math.floor(Date.now() / 1000) + 7 * 86400 })));
+  return h + "." + b + "." + b64u(await crypto.subtle.sign("HMAC", await key(env), new TextEncoder().encode(h + "." + b)));
+}
+async function principal(env: Env, req: Request): Promise<{ user_id: string | null; role: string }> {
+  const t = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!t) return { user_id: null, role: "public" };
+  const [h, b, s] = t.split(".");
+  try {
+    if (!(await crypto.subtle.verify("HMAC", await key(env), ub64u(s), new TextEncoder().encode(h + "." + b)))) throw 0;
+    const p = JSON.parse(new TextDecoder().decode(ub64u(b))); if (p.exp < Date.now() / 1000) throw 0;
+    return { user_id: p.sub, role: p.role };
+  } catch { throw new HttpError(401, "Sesi tidak valid. Silakan masuk lagi."); }
+}
+function need(p: { role: string }, role: string) { if (p.role === "public") throw new HttpError(401, "Silakan masuk dulu."); if (RANK[p.role] < RANK[role]) throw new HttpError(403, "Akses ditolak"); }
+async function sha(s: string) { return b64u(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s))); }
+
+// ---------- helpers ----------
+const verStatus = (r: any) => (r.status === "rejected" ? "ditolak" : r.sat ? "terkonfirmasi_satelit" : r.status === "verified" ? "terverifikasi_relawan" : "menunggu");
+function repOut(r: any) {
+  const vs = verStatus(r);
+  return { id: r.id, type: r.type, description: r.description, photo_url: r.photo_url, status: r.status, verified_by_satellite: !!r.sat, confidence: r.confidence, kelurahan_code: r.adm4, created_at: r.created_at, lat: r.lat, lon: r.lon,
+    satellite_polygon_id: r.polygon_id, ai_assessment: r.ai ? JSON.parse(r.ai) : null, verification_status: vs, status_label: STATUS_LABEL[vs],
+    verification_label: vs === "terkonfirmasi_satelit" ? "terkonfirmasi satelit" : vs === "terverifikasi_relawan" ? "terverifikasi" : vs === "ditolak" ? "ditolak" : "menunggu verifikasi" };
+}
+async function logEvent(env: Env, id: string, from: string | null, to: string, actor: string, actorId: string | null = null, note: string | null = null) { if (from !== to) await run(env, "INSERT INTO report_events(id, report_id, from_status, to_status, actor, actor_id, note, created_at) VALUES (?,?,?,?,?,?,?,?)", uid(), id, from, to, actor, actorId, note, now()); }
+async function matchPolygon(env: Env, lat: number, lon: number) {
+  for (const p of (await activePolygons(env)).sort((a, b) => b.confidence - a.confidence)) { const ring = ringOf(p.geom); if (pointInRing(lon, lat, ring) || minDistToRing(lat, lon, ring) <= 150) return p; }
+  return null;
+}
+async function markVerified(env: Env, r: any, p: any) {
+  await logEvent(env, r.id, verStatus(r), "terkonfirmasi_satelit", "sentinel-1");
+  const conf = Math.min(0.99, Math.max(r.confidence || 0.3, 0.5) + 0.4 * p.confidence);
+  await run(env, "UPDATE reports SET sat=1, polygon_id=?, status='verified', confidence=?, verified_at=?, public_visible=1 WHERE id=?", p.id, conf, now(), r.id);
+  return conf;
+}
+const feat = (id: string, geometry: any, properties: any) => ({ type: "Feature", id, geometry, properties: { id, ...properties } });
+const fc = (features: any[], attr: string[]) => ({ type: "FeatureCollection", features, attribution: attr.map((a) => ATTR[a]).join(" · "), count: features.length });
+async function audit(env: Env, p: any, action: string, target: string, details: unknown) { await run(env, "INSERT INTO audit_log(id, actor_id, role, action, target, details, created_at) VALUES (?,?,?,?,?,?,?)", uid(), p.user_id, p.role, action, target, JSON.stringify(details), now()); }
+
+async function recipientsFor(env: Env, adm4s: string[], geom: any) {
+  const locs = await all(env, "SELECT user_id, adm4, radius_m FROM locations");
+  const ring = geom ? ringOf(geom) : null; const users = new Set<string>();
+  for (const l of locs) { const k = KMAP.get(l.adm4); if (!k) continue; if (adm4s.includes(l.adm4) || (ring && (pointInRing(k.lon, k.lat, ring) || minDistToRing(k.lat, k.lon, ring) <= (l.radius_m || 2000)))) users.add(l.user_id); }
+  return users.size;
+}
+async function createAlert(env: Env, a: { level: string; hazard: string; title: string; message_short: string; message_long: string; adm4s: string[]; geom: any; source: string; metadata: any; hours?: number }) {
+  const id = uid(), evacAdm = a.adm4s.find((x) => EVAC[x]);
+  const evac = evacAdm ? { name: EVAC[evacAdm], lat: KMAP.get(evacAdm)!.lat + 0.003, lon: KMAP.get(evacAdm)!.lon + 0.004 } : null;
+  const recipients = await recipientsFor(env, a.adm4s, a.geom);
+  await run(env, "INSERT INTO alerts(id, level, hazard, title, message_short, message_long, adm4s, geom, starts_at, ends_at, source, metadata, evac, created_at, recipients) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    id, a.level, a.hazard, a.title, a.message_short, a.message_long, JSON.stringify(a.adm4s), JSON.stringify(a.geom), now(), new Date(Date.now() + (a.hours || 6) * H).toISOString(), a.source, JSON.stringify(a.metadata), evac ? JSON.stringify(evac) : null, now(), recipients);
+  return { alert_id: id, level: a.level, delivery: { recipients, channels: { push: { status: "queued", note: "Web Push dikirim oleh worker VAPID di apps/api" }, whatsapp: { status: "provider_not_configured" }, email: { status: "provider_not_configured" } } } };
+}
+async function autoAlertFromRisk(env: Env, adm4: string, risk: any, poly: any) {
+  const k = KMAP.get(adm4)!, level = risk.level, ai = risk.ai || {};
+  const [short, title] = level === "waspada" ? [k.kelurahan ? "Waspada · " + k.kelurahan + ": hujan meningkat." : "", "Waspada — " + k.kelurahan] : level === "siaga" ? ["Siaga · " + k.kelurahan + ": genangan terdeteksi satelit.", "Genangan terdeteksi — " + k.kelurahan] : ["Bahaya · " + k.kelurahan + ": evakuasi sekarang.", "Bahaya — " + k.kelurahan];
+  const parts = [poly ? (Math.round(poly.area_km2 * 10) / 10) + " km² · Confidence " + Math.round(poly.confidence * 100) + "% · Sentinel-1." : "", ai.headline ? ai.headline + "." : "", (ai.recommendation || (level === "bahaya" ? "Evakuasi ke titik terdekat" : "Siapkan dokumen penting")) + "."].filter(Boolean);
+  return createAlert(env, { level, hazard: "flood", title, message_short: short, message_long: parts.join(" "), adm4s: [adm4], geom: poly ? poly.geometry || poly.geom : { type: "Polygon", coordinates: [circle(k.lat, k.lon, 1000)] }, source: "system",
+    metadata: { risk_score: risk.score, polygon_id: poly?.id, trigger: "flood.polygon.created", kelurahan: k.kelurahan, area_km2: poly?.area_km2, confidence: poly?.confidence, level_num: LEVEL_NUM[level], ai: ai.headline ? { headline: ai.headline, recommendation: ai.recommendation, actions: ai.actions, forecast_hours: ai.forecast_hours, trend: ai.trend, mode: ai.mode, generated_at: ai.generated_at } : null } });
+}
+
+async function livingSnapshot(env: Env) {
+  const bm = await one(env, "SELECT max(fetched_at) t FROM forecasts WHERE source='bmkg'"), q = await kvGet(env, "bmkg:gempaterkini");
+  const bmkgLast = [bm?.t, q?.at].filter(Boolean).sort().pop() || null;
+  const sc = await one(env, "SELECT max(fetched_at) t FROM scenes"), latest = await one(env, "SELECT id, acquired_at FROM scenes ORDER BY acquired_at DESC LIMIT 1");
+  const loop = await kvGet(env, "hb:living_loop");
+  const act = await all(env, "SELECT level, count(*) n FROM alerts WHERE ends_at IS NULL OR ends_at > ? GROUP BY level", now());
+  const ver = await one(env, "SELECT count(*) n FROM reports WHERE status='verified' AND created_at > ?", ago(24 * H)), pend = await one(env, "SELECT count(*) n FROM reports WHERE status='pending'");
+  const fl = await activePolygons(env), ai = aiStatus(env);
+  const state = (t: string | null, warn: number, bad: number, name: string) => (breakers[name] && Date.now() < breakers[name].open_until ? "merah" : !t ? "kuning" : Date.now() - Date.parse(t) <= warn ? "hijau" : Date.now() - Date.parse(t) <= bad ? "kuning" : "merah");
+  return { heartbeat_at: now(), uptime_s: Math.floor((Date.now() - (bootAt || Date.now())) / 1000), runtime: "cloudflare-worker", loop: loop ? { last_run: loop.at, last_ok: loop.v.ok ? loop.at : null, details: loop.v } : null,
+    sources: [{ key: "bmkg", label: "BMKG", last_sync: bmkgLast, state: state(bmkgLast, 3 * H, 24 * H, "bmkg_tews") },
+      { key: "sentinel", label: "Sentinel-1", last_sync: sc?.t || null, latest_scene: latest?.id || null, latest_acquired: latest?.acquired_at || null, state: state(sc?.t || null, 12 * H, 48 * H, "cdse_stac") },
+      { key: "ai", label: "AI", last_sync: ai.stats.last_call_at, mode: ai.mode, state: ai.mode === "gateway_live" ? "hijau" : "kuning", note: ai.label }],
+    ai: { mode: ai.mode, label: ai.label, model: ai.model }, active_alerts: Object.fromEntries(act.map((r) => [r.level, r.n])), active_alerts_total: act.reduce((s, r) => s + r.n, 0),
+    verified_reports_24h: ver?.n || 0, pending_reports: pend?.n || 0, flood_polygons_72h: { n: fl.length, area_km2: +fl.reduce((s, p) => s + p.area_km2, 0).toFixed(2) }, delivery_success_24h: null, dlq_size: 0,
+    breakers: Object.entries(breakers).map(([name, b]) => ({ name, state: Date.now() < b.open_until ? "open" : "closed", last_success: b.last_ok, last_error: b.last_error, latency_ms: b.latency_ms })) };
+}
+
+async function livingLoop(env: Env) {
+  const det: any = { ok: true };
+  try {
+    await seedHistory(env);
+    for (const a of Object.values(HOTSPOTS)) await computeRisk(env, a, true, false);
+    det.risk_recomputed = 4;
+    const last = await kvGet(env, "hb:cdse_sync");
+    if (!last || Date.now() - Date.parse(last.at) > 6 * H) { const k = KMAP.get(HOTSPOTS.jakarta)!; try { det.stac_scenes = (await stacSearch(env, [k.lon - 0.02, k.lat - 0.02, k.lon + 0.02, k.lat + 0.02], 14, 3)).length; } catch (e: any) { det.stac_error = String(e?.message).slice(0, 60); } }
+    try { await quakes(env, "gempaterkini"); } catch { det.bmkg_error = true; }
+  } catch (e: any) { det.ok = false; det.error = String(e?.message).slice(0, 80); }
+  await kvSet(env, "hb:living_loop", det);
+}
+
+// ---------- router ----------
+type Ctx = { env: Env; req: Request; url: URL; p: { user_id: string | null; role: string }; m: RegExpMatchArray; body: () => Promise<any> };
+const routes: [string, RegExp, (c: Ctx) => Promise<any>][] = [];
+const on = (method: string, path: string, h: (c: Ctx) => Promise<any>) => routes.push([method, new RegExp("^" + path.replace(/\{(\w+)\}/g, "([^/]+)") + "/?$"), h]);
+
+on("GET", "/health", async () => ({ status: "ok", service: "mitigaze-api", runtime: "cloudflare-worker", time: now() }));
+on("GET", "/health/deep", async ({ env }) => {
+  const check = async (name: string, f: () => Promise<unknown>) => { const t0 = Date.now(); try { const detail = await f(); return { name, ok: true, latency_ms: Date.now() - t0, detail }; } catch (e: any) { return { name, ok: false, latency_ms: Date.now() - t0, error: String(e?.message || e).slice(0, 120) }; } };
+  const checks = await Promise.all([
+    check("d1", async () => (await one(env, "SELECT count(*) n FROM polygons")).n + " polygons"),
+    check("geofence", async () => haversine(-6.2088, 106.8456, -6.2088, 106.8456 + 0.0179) < 2000),
+    check("bmkg", async () => { const q = await quakes(env, "autogempa"); return q.meta.cache + " · M" + q.items[0]?.magnitude; }),
+    check("cdse_stac", async () => { const s = await one(env, "SELECT max(fetched_at) t FROM scenes"); if (!s?.t) throw new Error("belum ada scene"); return s.t; }),
+    check("ai_layer", async () => aiStatus(env).label),
+  ]);
+  const crit = checks.filter((c) => ["d1", "geofence"].includes(c.name));
+  return { status: crit.every((c) => c.ok) ? (checks.every((c) => c.ok) ? "ok" : "degraded") : "down", checks, time: now() };
+});
+
+// auth
+on("POST", "/api/v1/auth/demo-login", async ({ env, body }) => {
+  if (env.DEMO_MODE !== "true") throw new HttpError(403, "Mode demo nonaktif");
+  const b = await body(); const role = ["citizen", "volunteer", "official"].includes(b.role) ? b.role : b.role === "admin" ? "official" : "citizen";
+  const names: Record<string, string> = { citizen: "Warga Demo", volunteer: "Relawan Demo", official: "Petugas BPBD Demo" };
+  const name = String(b.name || names[role]).slice(0, 60);
+  let u = await one(env, "SELECT id FROM users WHERE display_name=? AND role=?", name, role);
+  if (!u) { u = { id: uid() }; await run(env, "INSERT INTO users(id, role, display_name, created_at) VALUES (?,?,?,?)", u.id, role, name, now()); }
+  return { access_token: await sign(env, { sub: u.id, role }), token_type: "bearer", role, display_name: name, demo: true };
+});
+on("POST", "/api/v1/auth/magic-link", async ({ env, body }) => {
+  const b = await body(); const email = String(b.email || "").trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(422, "Email tidak valid");
+  const token = uid().replace(/-/g, ""); await run(env, "INSERT INTO magic_links(token, email_hash, expires_at) VALUES (?,?,?)", token, await sha(email), new Date(Date.now() + 15 * 60_000).toISOString());
+  return { sent: false, demo: true, token, to: email.replace(/^(.).*(@.*)$/, "$1***$2"), note: "Penyedia email belum dikonfigurasi — token ditampilkan (mode demo)." };
+});
+on("POST", "/api/v1/auth/verify", async ({ env, body }) => {
+  const b = await body(); const ml = await one(env, "SELECT * FROM magic_links WHERE token=? AND used=0 AND expires_at > ?", String(b.token || ""), now());
+  if (!ml) throw new HttpError(400, "Tautan tidak valid atau kedaluwarsa");
+  await run(env, "UPDATE magic_links SET used=1 WHERE token=?", ml.token);
+  let u = await one(env, "SELECT id, role FROM users WHERE email_hash=?", ml.email_hash);
+  if (!u) { u = { id: uid(), role: "citizen" }; await run(env, "INSERT INTO users(id, role, display_name, email_hash, created_at) VALUES (?,?,?,?,?)", u.id, "citizen", "Warga", ml.email_hash, now()); }
+  return { access_token: await sign(env, { sub: u.id, role: u.role }), token_type: "bearer", role: u.role };
+});
+on("GET", "/api/v1/auth/me", async ({ env, p }) => { need(p, "citizen"); const u = await one(env, "SELECT id, role, display_name, created_at FROM users WHERE id=?", p.user_id); if (!u) throw new HttpError(401, "Sesi tidak valid. Silakan masuk lagi."); return { ...u, user_id: u.id }; });
+on("DELETE", "/api/v1/auth/me", async ({ env, p }) => { need(p, "citizen"); for (const t of ["locations", "prefs", "family", "push_subs"]) await run(env, "DELETE FROM " + t + " WHERE user_id=?", p.user_id); await run(env, "UPDATE reports SET user_id=NULL WHERE user_id=?", p.user_id); await run(env, "DELETE FROM users WHERE id=?", p.user_id); return { deleted: true }; });
+
+// locations
+on("GET", "/api/v1/locations/search", async ({ url }) => {
+  const q = (url.searchParams.get("q") || "").trim().toLowerCase(); if (q.length < 2) return { items: [], count: 0 };
+  const items = KELS.filter((k) => (k.kelurahan + " " + k.kecamatan + " " + k.kotkab + " " + k.provinsi).toLowerCase().includes(q)).sort((a, b) => Number(!a.kelurahan.toLowerCase().startsWith(q)) - Number(!b.kelurahan.toLowerCase().startsWith(q))).slice(0, 20);
+  return { items, count: items.length, empty_message: items.length ? null : "Lokasi tidak ditemukan" };
+});
+on("GET", "/api/v1/locations/me", async ({ env, p }) => { need(p, "citizen"); const rows = await all(env, "SELECT * FROM locations WHERE user_id=? ORDER BY is_primary DESC, created_at", p.user_id); return { items: rows.map((l) => ({ id: l.id, kelurahan_code: l.adm4, kelurahan: KMAP.get(l.adm4)?.kelurahan || null, kotkab: KMAP.get(l.adm4)?.kotkab || null, radius_m: l.radius_m, is_primary: !!l.is_primary, label: l.label })) }; });
+on("POST", "/api/v1/locations", async ({ env, p, body }) => {
+  need(p, "citizen"); const b = await body(); if (!KMAP.has(b.kelurahan_code)) throw new HttpError(404, "Kelurahan tidak ditemukan");
+  const r = Math.max(100, Math.min(50000, Number(b.radius_m) || 2000)), first = !(await one(env, "SELECT 1 x FROM locations WHERE user_id=?", p.user_id));
+  if ((await one(env, "SELECT count(*) n FROM locations WHERE user_id=?", p.user_id)).n >= 5) throw new HttpError(409, "Maksimal 5 lokasi");
+  const id = uid(); await run(env, "INSERT INTO locations(id, user_id, adm4, radius_m, is_primary, label, created_at) VALUES (?,?,?,?,?,?,?)", id, p.user_id, b.kelurahan_code, r, first ? 1 : 0, b.label || null, now());
+  return { id, kelurahan_code: b.kelurahan_code, radius_m: r, is_primary: first };
+});
+on("PATCH", "/api/v1/locations/{id}", async ({ env, p, m, body }) => { need(p, "citizen"); const b = await body(); await run(env, "UPDATE locations SET radius_m=COALESCE(?, radius_m), label=COALESCE(?, label) WHERE id=? AND user_id=?", b.radius_m ? Math.max(100, Math.min(50000, +b.radius_m)) : null, b.label ?? null, m[1], p.user_id); return { ok: true }; });
+on("DELETE", "/api/v1/locations/{id}", async ({ env, p, m }) => { need(p, "citizen"); await run(env, "DELETE FROM locations WHERE id=? AND user_id=?", m[1], p.user_id); return { deleted: true }; });
+
+// BMKG
+on("GET", "/api/v1/bmkg/earthquakes", async ({ env, url }) => { const feed = url.searchParams.get("feed") || "gempaterkini"; try { const { items, meta } = await quakes(env, ["autogempa", "gempaterkini", "gempadirasakan"].includes(feed) ? feed : "gempaterkini"); return { attribution: ATTR.bmkg, ...meta, items: items.slice(0, 15) }; } catch { return { attribution: ATTR.bmkg, delayed: true, notice: "Data gempa BMKG tertunda", items: [] }; } });
+on("GET", "/api/v1/bmkg/weather/{adm4}", async ({ env, m }) => { if (!KMAP.has(m[1])) throw new HttpError(404, "Kelurahan tidak ditemukan"); try { return await weather(env, m[1]); } catch { return { delayed: true, notice: "Prakiraan cuaca BMKG tertunda", forecasts: [] }; } });
+on("GET", "/api/v1/bmkg/nowcast", async () => { try { const j = await fetchJson("bmkg_nowcast", "https://bmkg-api.dhanypedia.com/v1/nowcast/warnings", {}, 6000); return { attribution: ATTR.bmkg, items: (j.data || j.items || j || []).slice?.(0, 100) || [] }; } catch { return { attribution: ATTR.bmkg, delayed: true, notice: "Peringatan dini BMKG tertunda", items: [] }; } });
+
+// satellite
+on("GET", "/api/v1/satellite/scenes", async ({ env, url }) => {
+  const bb = (url.searchParams.get("bbox") || "95,-11,141,6").split(",").map(Number);
+  try { const scenes = await stacSearch(env, bb, Math.min(30, Number(url.searchParams.get("days")) || 12), 20); return { source: "cdse-stac-live", count: scenes.length, scenes, attribution: "Contains modified Copernicus Sentinel data (ESA/Copernicus)" }; }
+  catch (e: any) { const rows = await all(env, "SELECT id, acquired_at, orbit orbit_direction, polarization FROM scenes ORDER BY acquired_at DESC LIMIT 20"); return { source: "cache", delayed: true, notice: "Data satelit tertunda", error: String(e?.message).slice(0, 60), count: rows.length, scenes: rows }; }
+});
+on("POST", "/api/v1/satellite/trigger-demo-scene", async ({ env, body }) => {
+  const t0 = Date.now(); const b = await body();
+  const adm4 = b.adm4 || HOTSPOTS[String(b.hotspot || "jakarta").toLowerCase()]; const k = adm4 && KMAP.get(adm4);
+  if (!k) throw new HttpError(422, "hotspot tidak dikenal; pilih " + Object.keys(HOTSPOTS).join(", ") + " atau kirim adm4");
+  await seedHistory(env);
+  if (b.simulate_heavy_rain !== false) { const at = new Date(Math.ceil(Date.now() / H) * H).toISOString(); await run(env, "INSERT INTO forecasts(adm4, forecast_at, weather_desc, rain_mm, source, fetched_at) VALUES (?,?,'Hujan Lebat (skenario demo)',25,'demo-scenario',?) ON CONFLICT(adm4, forecast_at) DO UPDATE SET weather_desc=excluded.weather_desc, rain_mm=25, source='demo-scenario'", adm4, at, now()); }
+  let scene: any, source = "live";
+  try { scene = (await stacSearch(env, [k.lon - 0.05, k.lat - 0.05, k.lon + 0.05, k.lat + 0.05], 14, 5))[0]; } catch { /* fall through */ }
+  if (!scene) { const r = await one(env, "SELECT id, acquired_at FROM scenes ORDER BY acquired_at DESC LIMIT 1"); scene = r || { id: "S1A_IW_GRDH_1SDV_DEMO_" + adm4, acquired_at: now() }; source = r ? "cache" : "synthetic"; }
+  const tScene = Date.now();
+  const sev = Math.max(0.1, Math.min(1, Number(b.severity) || 0.75)), res = floodPolygon(scene.id + ":" + Date.now(), k, sev), pid = uid();
+  await run(env, "INSERT INTO polygons(id, adm4, scene_id, acquired_at, created_at, area_km2, confidence, geom, method) VALUES (?,?,?,?,?,?,?,?,?)", pid, adm4, scene.id, scene.acquired_at, now(), res.area_km2, res.confidence, JSON.stringify(res.geometry), res.method);
+  const poly = { id: pid, ...res, geom: res.geometry };
+  // silent verification of reports already inside the new polygon
+  const ring = ringOf(res.geometry); let silent = 0;
+  for (const r of await all(env, "SELECT * FROM reports WHERE sat=0 AND status<>'rejected' AND type IN ('banjir','genangan') AND created_at > ?", ago(72 * H))) if (pointInRing(r.lon, r.lat, ring) || minDistToRing(r.lat, r.lon, ring) <= 150) { await markVerified(env, r, poly); silent++; }
+  const risk = await computeRisk(env, adm4, true, true);
+  const alerts = risk.level === "siaga" || risk.level === "bahaya" ? [await autoAlertFromRisk(env, adm4, risk, poly)] : [];
+  return { status: "flood_detected", polygon_id: pid, area_km2: res.area_km2, confidence: res.confidence, method: res.method, adm4, kelurahan: k.kelurahan, scene_source: source, scene: { id: scene.id, acquired_at: scene.acquired_at },
+    timings_ms: { scene: tScene - t0, total: Date.now() - t0 }, event: { risk: [risk], alerts, silent_verified_reports: silent }, scenario_inputs: { simulate_heavy_rain: b.simulate_heavy_rain !== false }, attribution: "Contains modified Copernicus Sentinel data (ESA/Copernicus)" };
+});
+
+// risk / ai / living / area
+on("GET", "/api/v1/risk/{adm4}", async ({ env, m }) => computeRisk(env, decodeURIComponent(m[1])));
+on("GET", "/api/v1/risk/{adm4}/history", async ({ env, m }) => ({ adm4: m[1], scores: (await all(env, "SELECT score, level, components, prediction, computed_at FROM risk_scores WHERE adm4=? ORDER BY computed_at DESC LIMIT 100", m[1])).map((r) => ({ ...r, components: JSON.parse(r.components) })) }));
+on("GET", "/api/v1/ai/status", async ({ env }) => aiStatus(env));
+on("GET", "/api/v1/ai/brief/{adm4}", async ({ env, m }) => { if (!KMAP.has(m[1])) throw new HttpError(404, "Kelurahan tidak ditemukan"); return brief(env, m[1]); });
+on("POST", "/api/v1/ai/analyze", async ({ env, body }) => { const b = await body(); if (!KMAP.has(b.adm4)) throw new HttpError(404, "Kelurahan tidak ditemukan"); return brief(env, b.adm4, undefined, false); });
+on("GET", "/api/v1/ai/insight/daily", async ({ env }) => { const d = await dailyInsight(env); if (!d.focus.length) d.focus = ["Lanjutkan pemantauan rutin hotspot"]; return d; });
+on("GET", "/api/v1/ai/report/{id}", async ({ env, p, m }) => { need(p, "volunteer"); return assessReport(env, m[1]); });
+on("POST", "/api/v1/ai/override", async ({ env, p, body }) => { need(p, "official"); const b = await body(); if (!(b.risk_level in LEVEL_NUM)) throw new HttpError(422, "Level tidak valid"); const note = String(b.note || "").replace(/<[^>]*>/g, "").slice(0, 200); await run(env, "INSERT INTO ai_overrides(adm4, risk_level, note, created_at) VALUES (?,?,?,?)", b.adm4, b.risk_level, note, now()); await audit(env, p, "ai.override", b.adm4, { risk_level: b.risk_level }); return { ok: true, risk_level: b.risk_level, note }; });
+on("GET", "/api/v1/living/status", async ({ env }) => livingSnapshot(env));
+on("GET", "/api/v1/area/{adm4}/status", async ({ env, m }) => areaStatus(env, m[1]));
+on("GET", "/api/v1/area/{adm4}/history", async ({ env, m }) => ({ items: await all(env, "SELECT from_level, to_level, direction, reason, actor, message, created_at FROM area_events WHERE adm4=? ORDER BY created_at DESC LIMIT 30", m[1]) }));
+on("POST", "/api/v1/area/{adm4}/deescalate", async ({ env, p, m, body }) => {
+  need(p, "official"); if (!KMAP.has(m[1])) throw new HttpError(404, "Kelurahan tidak ditemukan"); const b = await body();
+  const to = ["normal", "waspada", "siaga"].includes(b.to_level) ? b.to_level : "normal";
+  const out = await deescalate(env, m[1], to, "official_deescalation", "official", b.note ? String(b.note).slice(0, 160) : null);
+  await audit(env, p, "alert.deescalate", m[1], { to_level: to, ended: out.ended_alerts.length });
+  return { ...out, status: await areaStatus(env, m[1]) };
+});
+on("GET", "/api/v1/status", async ({ env, url }) => { const s = await areaStatus(env, url.searchParams.get("adm4") || HOTSPOTS.jakarta); return { area: s.kelurahan, adm4: s.adm4, level: s.level, level_num: s.level_num, label: s.label, message: s.level !== "normal" || s.deescalated ? s.message : "Tidak ada peringatan aktif", last_updated: now() }; });
+
+// reports
+on("POST", "/api/v1/reports", async ({ env, p, body }) => {
+  need(p, "citizen"); const b = await body();
+  const type = TYPE_ALIAS[b.type] || b.type; if (!TYPES.includes(type)) throw new HttpError(422, "jenis laporan tidak dikenal");
+  const lat = Number(b.lat), lon = Number(b.lon); if (!(lat >= -11.5 && lat <= 6.5 && lon >= 94.5 && lon <= 141.5)) throw new HttpError(422, "Lokasi di luar Indonesia");
+  const photos: string[] = Array.isArray(b.photo_urls) ? b.photo_urls.slice(0, 3) : []; if (b.photo_url) photos.unshift(b.photo_url);
+  if (photos.some((u) => !IMG.test(String(u)))) throw new HttpError(422, "Hanya foto jpg, png, atau webp via https");
+  if ((await one(env, "SELECT count(*) n FROM reports WHERE user_id=? AND created_at > ?", p.user_id, ago(600_000))).n >= 10) throw new HttpError(429, ERR[429]);
+  const id = uid(), k = nearestKel(lat, lon), desc = b.description ? String(b.description).slice(0, 500) : null;
+  await run(env, "INSERT INTO reports(id, user_id, lat, lon, type, description, photo_url, adm4, created_at) VALUES (?,?,?,?,?,?,?,?,?)", id, p.user_id, lat, lon, type, desc, photos[0] || null, k.adm4, now());
+  await logEvent(env, id, null, "menunggu", "citizen", p.user_id);
+  let row = await one(env, "SELECT * FROM reports WHERE id=?", id); const out: any = {};
+  if (type === "banjir" || type === "genangan") { const poly = await matchPolygon(env, lat, lon); if (poly) { await markVerified(env, row, poly); row = await one(env, "SELECT * FROM reports WHERE id=?", id); out.risk = await computeRisk(env, k.adm4); } }
+  try { out.ai_assessment = await assessReport(env, id); } catch { out.ai_assessment = null; }
+  row = await one(env, "SELECT * FROM reports WHERE id=?", id);
+  return { ...repOut(row), ...out, message: "Laporan diterima", detail_message: row.sat ? "Terkonfirmasi satelit." : "Menunggu verifikasi." };
+});
+on("GET", "/api/v1/reports", async ({ env, p, url }) => {
+  const st = url.searchParams.get("status"), lim = Math.min(200, Number(url.searchParams.get("limit")) || 100), staff = RANK[p.role] >= RANK.volunteer;
+  const rows = await all(env, "SELECT * FROM reports WHERE created_at > ? AND (? IS NULL OR status=?) AND ((status<>'rejected' AND public_visible=1) OR ?) ORDER BY created_at DESC LIMIT ?", ago(7 * 86400_000), st, st, staff ? 1 : 0, lim);
+  return { items: rows.map(repOut), count: rows.length, empty_message: rows.length ? null : "Belum ada laporan" };
+});
+on("GET", "/api/v1/reports/mine", async ({ env, p }) => { need(p, "citizen"); const rows = await all(env, "SELECT * FROM reports WHERE user_id=? ORDER BY created_at DESC LIMIT 100", p.user_id); return { items: rows.map(repOut), count: rows.length, empty_message: rows.length ? null : "Belum ada laporan" }; });
+on("GET", "/api/v1/reports/{id}/timeline", async ({ env, p, m }) => {
+  need(p, "citizen"); const r = await one(env, "SELECT user_id FROM reports WHERE id=?", m[1]); if (!r) throw new HttpError(404, "Laporan tidak ditemukan");
+  if (r.user_id !== p.user_id && RANK[p.role] < RANK.volunteer) throw new HttpError(403, "Akses ditolak");
+  return { items: (await all(env, "SELECT from_status, to_status, actor, note, created_at FROM report_events WHERE report_id=? ORDER BY created_at", m[1])).map((e) => ({ ...e, label: STATUS_LABEL[e.to_status] || e.to_status })) };
+});
+on("PATCH", "/api/v1/reports/{id}/verify", async ({ env, p, m, body }) => {
+  need(p, "volunteer"); const b = await body(); if (!["verified", "rejected"].includes(b.status)) throw new HttpError(422, "Status tidak valid");
+  const prev = await one(env, "SELECT * FROM reports WHERE id=?", m[1]); if (!prev) throw new HttpError(404, "Laporan tidak ditemukan");
+  await run(env, "UPDATE reports SET status=?, verified_by=?, verified_at=?, confidence=?, public_visible=CASE WHEN ?='verified' THEN 1 ELSE public_visible END WHERE id=?", b.status, p.user_id, now(), b.status === "verified" ? Math.max(prev.confidence, 0.7) : 0, b.status, m[1]);
+  await logEvent(env, m[1], verStatus(prev), b.status === "rejected" ? "ditolak" : "terverifikasi_relawan", p.role, p.user_id, b.note || null);
+  await audit(env, p, "report.verify", m[1], { status: b.status });
+  const row = await one(env, "SELECT * FROM reports WHERE id=?", m[1]); const out: any = repOut(row);
+  if (b.status === "verified" && row.adm4) out.risk = await computeRisk(env, row.adm4);
+  return out;
+});
+
+// alerts
+on("GET", "/api/v1/alerts", async ({ env, url }) => {
+  const kel = url.searchParams.get("kelurahan"), lat = url.searchParams.get("lat"), lon = url.searchParams.get("lon"), active = url.searchParams.get("active") !== "false";
+  let rows = await all(env, "SELECT * FROM alerts WHERE (? = 0 OR ends_at IS NULL OR ends_at > ?) ORDER BY created_at DESC LIMIT 200", active ? 1 : 0, now());
+  const items = rows.map((a) => {
+    const md = JSON.parse(a.metadata || "{}"), geom = JSON.parse(a.geom || "null"), adm4s = JSON.parse(a.adm4s || "[]"), ev = a.evac ? JSON.parse(a.evac) : null;
+    let distance_m: number | null = null; if (lat && lon && geom) { const ring = ringOf(geom); distance_m = pointInRing(+lon, +lat, ring) ? 0 : Math.round(minDistToRing(+lat, +lon, ring)); }
+    return { id: a.id, level: a.level, level_num: LEVEL_NUM[a.level], hazard: a.hazard, title: a.title, body: a.message_long, message_short: a.message_short, message_long: a.message_long, kelurahan_codes: adm4s, starts_at: a.starts_at, ends_at: a.ends_at, source: a.source, sequence: a.sequence, metadata: md, geometry: geom, distance_m, ...(ev ? { evacuation_point: ev } : {}), _recipients: a.recipients };
+  }).filter((a) => !kel || a.kelurahan_codes.includes(kel)).sort((x, y) => y.level_num - x.level_num || (x.distance_m ?? 1e12) - (y.distance_m ?? 1e12)).slice(0, Math.min(200, Number(url.searchParams.get("limit")) || 50));
+  items.forEach((i: any) => delete i._recipients);
+  const alerts = items.map((d: any) => ({ id: d.id, level: d.level, level_num: d.level_num, title: d.title, area_km2: d.metadata.area_km2 ?? null, confidence: d.metadata.confidence ?? null, kelurahan: d.metadata.kelurahan ?? null, detected_at: d.starts_at, source: d.metadata.polygon_id ? "sentinel-1" : d.hazard === "earthquake" ? "bmkg" : d.source }));
+  return { alerts, items, count: items.length, disclaimer: DISCLAIMER, empty_message: items.length ? null : "Tidak ada peringatan aktif" };
+});
+on("GET", "/api/v1/alerts/vapid-public-key", async ({ env }) => ({ publicKey: env.VAPID_PUBLIC_KEY || "" }));
+on("POST", "/api/v1/alerts/push-subscription", async ({ env, p, body }) => { need(p, "citizen"); const b = await body(); if (!/^https:\/\//.test(b.endpoint || "")) throw new HttpError(422, "Endpoint tidak valid"); await run(env, "INSERT INTO push_subs(endpoint, user_id, created_at) VALUES (?,?,?) ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id", b.endpoint, p.user_id, now()); return { ok: true }; });
+on("GET", "/api/v1/alerts/subscribe", async ({ env, p }) => {
+  need(p, "citizen"); const d = await one(env, "SELECT doc FROM prefs WHERE user_id=?", p.user_id); const pr = d ? JSON.parse(d.doc) : null;
+  const loc = await one(env, "SELECT adm4 FROM locations WHERE user_id=? ORDER BY is_primary DESC LIMIT 1", p.user_id);
+  const fam = await all(env, "SELECT id, name, phone_masked phone, opted_in FROM family WHERE user_id=?", p.user_id);
+  const dev = await one(env, "SELECT count(*) n FROM push_subs WHERE user_id=?", p.user_id);
+  return { subscribed: !!pr, ...(pr || {}), kelurahan_code: loc?.adm4 || null, push_devices: dev.n, family: fam.map((f) => ({ ...f, opted_in: !!f.opted_in })) };
+});
+on("POST", "/api/v1/alerts/subscribe", async ({ env, p, body }) => {
+  need(p, "citizen"); const b = await body();
+  const doc = { channels: { push: !!b.channels?.push, whatsapp: !!b.channels?.whatsapp, email: !!b.channels?.email }, min_level: ["waspada", "siaga", "bahaya"].includes(b.min_level) ? b.min_level : "waspada", quiet_start: b.quiet_start || null, quiet_end: b.quiet_end || null, phone_set: !!b.phone };
+  await run(env, "INSERT INTO prefs(user_id, doc) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET doc=excluded.doc", p.user_id, JSON.stringify(doc)); return { subscribed: true, ...doc };
+});
+on("DELETE", "/api/v1/alerts/subscribe", async ({ env, p }) => { need(p, "citizen"); await run(env, "DELETE FROM prefs WHERE user_id=?", p.user_id); return { subscribed: false }; });
+on("POST", "/api/v1/alerts/family", async ({ env, p, body }) => {
+  need(p, "citizen"); const b = await body(); if ((await one(env, "SELECT count(*) n FROM family WHERE user_id=?", p.user_id)).n >= 3) throw new HttpError(409, "Maksimal 3 kontak keluarga");
+  const phone = String(b.phone || "").replace(/\D/g, ""); if (phone.length < 9) throw new HttpError(422, "Nomor tidak valid");
+  const id = uid(), token = uid().replace(/-/g, ""); await run(env, "INSERT INTO family(id, user_id, name, phone_masked, token, created_at) VALUES (?,?,?,?,?,?)", id, p.user_id, String(b.name || "Keluarga").slice(0, 40), phone.slice(0, 4) + "****" + phone.slice(-3), token, now());
+  return { id, opted_in: false, confirm_token: token, note: "Kontak harus menyetujui (opt-in) sebelum menerima peringatan." };
+});
+on("POST", "/api/v1/alerts/family/confirm/{token}", async ({ env, m }) => { const r = await run(env, "UPDATE family SET opted_in=1 WHERE token=?", m[1]); return { confirmed: (r.meta?.changes || 0) > 0 }; });
+on("DELETE", "/api/v1/alerts/family/{id}", async ({ env, p, m }) => { need(p, "citizen"); await run(env, "DELETE FROM family WHERE id=? AND user_id=?", m[1], p.user_id); return { deleted: true }; });
+
+// layers
+on("GET", "/api/v1/layers/flood", async ({ env }) => fc((await activePolygons(env)).map((p) => feat(p.id, p.geom, { scene_id: p.scene_id, acquired_at: p.acquired_at, area_km2: p.area_km2, confidence: p.confidence, source: "sentinel-1", method: p.method, kelurahan_code: p.adm4 })), ["flood", "osm"]));
+on("GET", "/api/v1/layers/reports", async ({ env, p }) => { const staff = RANK[p.role] >= RANK.volunteer; const rows = await all(env, "SELECT * FROM reports WHERE created_at > ? AND ((status<>'rejected' AND public_visible=1) OR ?) ORDER BY created_at DESC LIMIT 500", ago(72 * H), staff ? 1 : 0); return fc(rows.map((r) => { const o = repOut(r); return feat(r.id, { type: "Point", coordinates: [r.lon, r.lat] }, { type: o.type, status: o.status, verified_by_satellite: o.verified_by_satellite, confidence: o.confidence, created_at: o.created_at, label: o.verification_label }); }), ["osm"]); });
+on("GET", "/api/v1/layers/earthquakes", async ({ env }) => { try { const { items } = await quakes(env, "gempaterkini"); return fc(items.map((q: any) => feat(q.event_id, { type: "Point", coordinates: [q.lon, q.lat] }, { magnitude: q.magnitude, depth_km: q.depth_km, location: q.location, occurred_at: q.occurred_at, tsunami_potential: q.tsunami_potential })), ["bmkg"]); } catch { return { ...fc([], ["bmkg"]), delayed: true }; } });
+on("GET", "/api/v1/layers/evacuation", async () => fc(Object.entries(EVAC).map(([a, name]) => { const k = KMAP.get(a)!; return feat("evac-" + a, { type: "Point", coordinates: [+(k.lon + 0.004).toFixed(6), +(k.lat + 0.003).toFixed(6)] }, { name, type: "posko", capacity: 300, kelurahan_code: a }); }), ["osm"]));
+on("GET", "/api/v1/layers/risk-zones", async ({ env }) => { const rows = await all(env, "SELECT adm4, score, level, computed_at FROM risk_scores WHERE computed_at > ? ORDER BY computed_at DESC", ago(24 * H)); const seen = new Map<string, any>(); for (const r of rows) if (!seen.has(r.adm4)) seen.set(r.adm4, r); return fc([...seen.values()].map((r) => { const k = KMAP.get(r.adm4)!; return feat(r.adm4, { type: "Polygon", coordinates: [circle(k.lat, k.lon, 1000)] }, { kelurahan: k.kelurahan, score: r.score, level: r.level, computed_at: r.computed_at, boundary: "approx-buffer-1km" }); }), ["osm"]); });
+
+// official / admin
+on("GET", "/api/v1/official/verification-queue", async ({ env, p }) => { need(p, "volunteer"); const rows = await all(env, "SELECT * FROM reports WHERE status='pending' ORDER BY created_at LIMIT 200"); return { items: rows.map(repOut), count: rows.length }; });
+on("GET", "/api/v1/official/overview", async ({ env, p }) => {
+  need(p, "official"); const fl = await activePolygons(env);
+  const latest = new Map<string, any>(); for (const r of await all(env, "SELECT adm4 kelurahan_code, score, level, prediction, computed_at FROM risk_scores ORDER BY computed_at DESC LIMIT 400")) if (!latest.has(r.kelurahan_code)) latest.set(r.kelurahan_code, r);
+  return { active_alerts: await all(env, "SELECT level, count(*) n FROM alerts WHERE ends_at IS NULL OR ends_at > ? GROUP BY level", now()),
+    reports_24h: (await all(env, "SELECT status, sat, count(*) n FROM reports WHERE created_at > ? GROUP BY status, sat", ago(24 * H))).map((r) => ({ status: r.status, verified_by_satellite: !!r.sat, n: r.n })),
+    flood_polygons_72h: { n: fl.length, area_km2: +fl.reduce((s, x) => s + x.area_km2, 0).toFixed(2) }, top_risk: [...latest.values()],
+    recovery: await all(env, "SELECT adm4 kelurahan_code, status, notes, max(updated_at) updated_at FROM recovery GROUP BY adm4") };
+});
+on("POST", "/api/v1/official/alerts", async ({ env, p, body }) => {
+  need(p, "official"); const b = await body(); if (!["waspada", "siaga", "bahaya"].includes(b.level)) throw new HttpError(422, "Level tidak valid");
+  const adm4s = (b.kelurahan_codes || []).filter((x: string) => KMAP.has(x)); if (!adm4s.length && !b.geometry) throw new HttpError(422, "Geofence wajib. Tidak ada blast nasional.");
+  const k = KMAP.get(adm4s[0]); const geom = b.geometry || (k ? { type: "Polygon", coordinates: [circle(k.lat, k.lon, 1000)] } : null);
+  const out = await createAlert(env, { level: b.level, hazard: b.hazard || "flood", title: String(b.title || "").slice(0, 120), message_short: String(b.message_short || "").slice(0, 200), message_long: String(b.message_long || "").slice(0, 1000), adm4s, geom, source: "official", metadata: { kelurahan: k?.kelurahan, published_by: p.role }, hours: Math.min(72, Number(b.hours) || 6) });
+  await audit(env, p, "alert.publish", adm4s.join(","), { level: b.level }); return out;
+});
+on("GET", "/api/v1/official/recovery", async ({ env, p }) => { need(p, "official"); return { items: await all(env, "SELECT adm4 kelurahan_code, status, notes, max(updated_at) updated_at FROM recovery GROUP BY adm4 ORDER BY updated_at DESC") }; });
+on("POST", "/api/v1/official/recovery", async ({ env, p, body }) => { need(p, "official"); const b = await body(); if (!["terdampak", "tanggap_darurat", "pemulihan", "pulih"].includes(b.status) || !KMAP.has(b.kelurahan_code)) throw new HttpError(422, "Input tidak valid"); await run(env, "INSERT INTO recovery(adm4, status, notes, updated_at) VALUES (?,?,?,?)", b.kelurahan_code, b.status, b.notes || null, now()); return { ok: true }; });
+on("GET", "/api/v1/official/metrics", async ({ env, p }) => { need(p, "official"); return { delivery_success_24h: {}, dlq_size: 0, cache: { hit_ratio: 0 }, breakers: (await livingSnapshot(env)).breakers }; });
+on("GET", "/api/v1/official/evacuation-points", async () => ({ items: Object.entries(EVAC).map(([a, name]) => ({ name, kelurahan_code: a, capacity: 300 })) }));
+on("GET", "/api/v1/official/dlq", async ({ p }) => { need(p, "official"); return { items: [], count: 0 }; });
+on("GET", "/api/v1/admin/users", async ({ env, p }) => { need(p, "admin"); return { items: await all(env, "SELECT id, role, display_name, created_at FROM users ORDER BY created_at DESC LIMIT 200") }; });
+
+// ---------- fetch / CORS / errors ----------
+function corsHeaders(env: Env, req: Request): Record<string, string> {
+  const o = req.headers.get("origin") || ""; const list = (env.CORS_ORIGINS || "").split(",").map((s) => s.trim());
+  const okO = list.includes(o) || /^https:\/\/([a-z0-9-]+\.)?mitigaze\.pages\.dev$/.test(o);
+  return okO ? { "Access-Control-Allow-Origin": o, "Access-Control-Allow-Credentials": "true", "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS", "Access-Control-Allow-Headers": "Authorization,Content-Type,X-Request-ID,X-Correlation-ID", "Access-Control-Expose-Headers": "X-Correlation-ID", "Vary": "Origin" } : { "Vary": "Origin" };
+}
+function respond(env: Env, req: Request, data: unknown, status = 200, extra: Record<string, string> = {}) {
+  const cid = req.headers.get("x-correlation-id") || req.headers.get("x-request-id") || crypto.randomUUID().slice(0, 16);
+  return new Response(status === 204 ? null : JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Correlation-ID": cid, "X-Request-ID": cid, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin", "X-Frame-Options": "DENY", ...corsHeaders(env, req), ...extra } });
+}
+
+let lastLoop = 0, bootAt = 0;
+export default {
+  async fetch(req: Request, env0: Env, ctx: ExecutionContext) {
+    const env: Env = { ...env0, DB: shim(env0.STORE) };
+    if (!bootAt) bootAt = Date.now();
+    const url = new URL(req.url);
+    if (req.method === "OPTIONS") return respond(env, req, null, 204);
+    if (url.pathname === "/") return respond(env, req, { service: "MitiGaze edge API", docs: "/health/deep", contract: "/api/v1/*" });
+    for (const [method, re, h] of routes) {
+      if (method !== req.method) continue;
+      const m = url.pathname.match(re); if (!m) continue;
+      try {
+        const p = await principal(env, req);
+        let cached: any; const body = async () => (cached ??= await req.json().catch(() => ({})));
+        const data = await h({ env, req, url, p, m, body });
+        if (req.method === "GET" && Date.now() - lastLoop > 15 * 60_000) { lastLoop = Date.now(); ctx.waitUntil(livingLoop(env).catch(() => undefined)); }
+        return respond(env, req, data, req.method === "POST" && /reports$|family$|locations$|override$/.test(url.pathname) ? 201 : 200);
+      } catch (e: any) {
+        if (e instanceof HttpError) return respond(env, req, { detail: ERR[e.status] && e.status === 500 ? ERR[500] : e.message, message: e.message }, e.status, e.status === 429 ? { "Retry-After": "60" } : {});
+        console.error("unhandled", url.pathname, String(e?.message || e).slice(0, 200));
+        return respond(env, req, { detail: ERR[500], message: ERR[500] }, 500);
+      }
+    }
+    return respond(env, req, { detail: "Tidak ditemukan", message: "Tidak ditemukan" }, 404);
+  },
+  async scheduled(_e: ScheduledEvent, env0: Env, ctx: ExecutionContext) { ctx.waitUntil(livingLoop({ ...env0, DB: shim(env0.STORE) })); },
+};

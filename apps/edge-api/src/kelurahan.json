@@ -1,0 +1,965 @@
+[
+{
+"adm4": "31.71.03.1001",
+"kelurahan": "Kemayoran",
+"kecamatan": "Kemayoran",
+"kotkab": "Kota Administrasi Jakarta Pusat",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.1647214778,
+"lon": 106.8453837867
+},
+{
+"adm4": "31.71.03.1002",
+"kelurahan": "Kebon Kosong",
+"kecamatan": "Kemayoran",
+"kotkab": "Kota Administrasi Jakarta Pusat",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.1581959981,
+"lon": 106.8534618082
+},
+{
+"adm4": "31.71.03.1003",
+"kelurahan": "Harapan Mulia",
+"kecamatan": "Kemayoran",
+"kotkab": "Kota Administrasi Jakarta Pusat",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.1705125921,
+"lon": 106.8558669703
+},
+{
+"adm4": "31.71.03.1004",
+"kelurahan": "Serdang",
+"kecamatan": "Kemayoran",
+"kotkab": "Kota Administrasi Jakarta Pusat",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.1589130143,
+"lon": 106.8611464975
+},
+{
+"adm4": "31.72.01.1001",
+"kelurahan": "Penjaringan",
+"kecamatan": "Penjaringan",
+"kotkab": "Kota Administrasi Jakarta Utara ",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.1220449172,
+"lon": 106.8000217808
+},
+{
+"adm4": "31.72.01.1002",
+"kelurahan": "Kamal Muara",
+"kecamatan": "Penjaringan",
+"kotkab": "Kota Administrasi Jakarta Utara ",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.104372403,
+"lon": 106.7383356354
+},
+{
+"adm4": "31.72.01.1003",
+"kelurahan": "Kapuk Muara",
+"kecamatan": "Penjaringan",
+"kotkab": "Kota Administrasi Jakarta Utara ",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.1221249033,
+"lon": 106.7632853652
+},
+{
+"adm4": "31.72.01.1004",
+"kelurahan": "Pejagalan",
+"kecamatan": "Penjaringan",
+"kotkab": "Kota Administrasi Jakarta Utara ",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.1358065847,
+"lon": 106.78482745
+},
+{
+"adm4": "31.72.06.1001",
+"kelurahan": "Kelapa Gading Timur",
+"kecamatan": "Kelapa Gading",
+"kotkab": "Kota Administrasi Jakarta Utara ",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.1683991669,
+"lon": 106.9036071514
+},
+{
+"adm4": "31.72.06.1002",
+"kelurahan": "Pegangsaan Dua",
+"kecamatan": "Kelapa Gading",
+"kotkab": "Kota Administrasi Jakarta Utara ",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.1640868321,
+"lon": 106.9147168823
+},
+{
+"adm4": "31.72.06.1003",
+"kelurahan": "Kelapa Gading Barat",
+"kecamatan": "Kelapa Gading",
+"kotkab": "Kota Administrasi Jakarta Utara ",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.1555237875,
+"lon": 106.8952691427
+},
+{
+"adm4": "31.75.03.1001",
+"kelurahan": "Kampung Melayu",
+"kecamatan": "Jatinegara",
+"kotkab": "Kota Administrasi Jakarta Timur",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.2173848127,
+"lon": 106.861277599
+},
+{
+"adm4": "31.75.03.1002",
+"kelurahan": "Bidara Cina",
+"kecamatan": "Jatinegara",
+"kotkab": "Kota Administrasi Jakarta Timur",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.2353721363,
+"lon": 106.8669525068
+},
+{
+"adm4": "31.75.03.1003",
+"kelurahan": "Bali Mester",
+"kecamatan": "Jatinegara",
+"kotkab": "Kota Administrasi Jakarta Timur",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.2195453128,
+"lon": 106.8663653466
+},
+{
+"adm4": "31.75.03.1004",
+"kelurahan": "Rawa Bunga",
+"kecamatan": "Jatinegara",
+"kotkab": "Kota Administrasi Jakarta Timur",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.2199619302,
+"lon": 106.8713270906
+},
+{
+"adm4": "31.74.01.1001",
+"kelurahan": "Tebet Timur",
+"kecamatan": "Tebet",
+"kotkab": "Kota Administrasi Jakarta Selatan",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.2338194545,
+"lon": 106.8555231021
+},
+{
+"adm4": "31.74.01.1002",
+"kelurahan": "Tebet Barat",
+"kecamatan": "Tebet",
+"kotkab": "Kota Administrasi Jakarta Selatan",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.234940786,
+"lon": 106.8489801662
+},
+{
+"adm4": "31.74.01.1003",
+"kelurahan": "Menteng Dalam",
+"kecamatan": "Tebet",
+"kotkab": "Kota Administrasi Jakarta Selatan",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.2316238449,
+"lon": 106.8412468498
+},
+{
+"adm4": "31.74.01.1004",
+"kelurahan": "Kebon Baru",
+"kecamatan": "Tebet",
+"kotkab": "Kota Administrasi Jakarta Selatan",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.2337098463,
+"lon": 106.8616315453
+},
+{
+"adm4": "31.74.08.1001",
+"kelurahan": "Pancoran",
+"kecamatan": "Pancoran",
+"kotkab": "Kota Administrasi Jakarta Selatan",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.2474433601,
+"lon": 106.8407078331
+},
+{
+"adm4": "31.74.08.1002",
+"kelurahan": "Kalibata",
+"kecamatan": "Pancoran",
+"kotkab": "Kota Administrasi Jakarta Selatan",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.2633305412,
+"lon": 106.8376583599
+},
+{
+"adm4": "31.74.08.1003",
+"kelurahan": "Rawajati",
+"kecamatan": "Pancoran",
+"kotkab": "Kota Administrasi Jakarta Selatan",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.2580956754,
+"lon": 106.8546520696
+},
+{
+"adm4": "31.74.08.1004",
+"kelurahan": "Duren Tiga",
+"kecamatan": "Pancoran",
+"kotkab": "Kota Administrasi Jakarta Selatan",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.2558361551,
+"lon": 106.8352912836
+},
+{
+"adm4": "31.73.01.1001",
+"kelurahan": "Cengkareng Barat",
+"kecamatan": "Cengkareng",
+"kotkab": "Kota Administrasi Jakarta Barat",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.1386770759,
+"lon": 106.7237909972
+},
+{
+"adm4": "31.73.01.1002",
+"kelurahan": "Duri Kosambi",
+"kecamatan": "Cengkareng",
+"kotkab": "Kota Administrasi Jakarta Barat",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.1700106382,
+"lon": 106.7192375391
+},
+{
+"adm4": "31.73.01.1003",
+"kelurahan": "Rawa Buaya",
+"kecamatan": "Cengkareng",
+"kotkab": "Kota Administrasi Jakarta Barat",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.1628713557,
+"lon": 106.736389151
+},
+{
+"adm4": "31.73.01.1004",
+"kelurahan": "Kedaung Kali Angke",
+"kecamatan": "Cengkareng",
+"kotkab": "Kota Administrasi Jakarta Barat",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.1525694961,
+"lon": 106.7585760154
+},
+{
+"adm4": "31.73.06.1001",
+"kelurahan": "Kalideres",
+"kecamatan": "Kalideres",
+"kotkab": "Kota Administrasi Jakarta Barat",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.1492278043,
+"lon": 106.6987855197
+},
+{
+"adm4": "31.73.06.1002",
+"kelurahan": "Semanan",
+"kecamatan": "Kalideres",
+"kotkab": "Kota Administrasi Jakarta Barat",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.1661794741,
+"lon": 106.7024231386
+},
+{
+"adm4": "31.73.06.1003",
+"kelurahan": "Tegal Alur",
+"kecamatan": "Kalideres",
+"kotkab": "Kota Administrasi Jakarta Barat",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.1164981683,
+"lon": 106.7159191567
+},
+{
+"adm4": "31.73.06.1004",
+"kelurahan": "Kamal",
+"kecamatan": "Kalideres",
+"kotkab": "Kota Administrasi Jakarta Barat",
+"provinsi": "Daerah Khusus Ibukota Jakarta",
+"lat": -6.1065609363,
+"lon": 106.7000536148
+},
+{
+"adm4": "32.75.01.1001",
+"kelurahan": "Bekasijaya",
+"kecamatan": "Bekasi Timur",
+"kotkab": "Kota Bekasi",
+"provinsi": "Jawa Barat",
+"lat": -6.2333592197,
+"lon": 107.0135599618
+},
+{
+"adm4": "32.75.01.1002",
+"kelurahan": "Margahayu",
+"kecamatan": "Bekasi Timur",
+"kotkab": "Kota Bekasi",
+"provinsi": "Jawa Barat",
+"lat": -6.2529540151,
+"lon": 107.0109027023
+},
+{
+"adm4": "32.75.01.1003",
+"kelurahan": "Durenjaya",
+"kecamatan": "Bekasi Timur",
+"kotkab": "Kota Bekasi",
+"provinsi": "Jawa Barat",
+"lat": -6.2374863593,
+"lon": 107.0232490748
+},
+{
+"adm4": "32.75.01.1004",
+"kelurahan": "Arenjaya",
+"kecamatan": "Bekasi Timur",
+"kotkab": "Kota Bekasi",
+"provinsi": "Jawa Barat",
+"lat": -6.2411627591,
+"lon": 107.0341030553
+},
+{
+"adm4": "32.75.03.1001",
+"kelurahan": "Kaliabang Tengah",
+"kecamatan": "Bekasi Utara",
+"kotkab": "Kota Bekasi",
+"provinsi": "Jawa Barat",
+"lat": -6.1900356679,
+"lon": 107.003710391
+},
+{
+"adm4": "32.75.03.1002",
+"kelurahan": "Perwira",
+"kecamatan": "Bekasi Utara",
+"kotkab": "Kota Bekasi",
+"provinsi": "Jawa Barat",
+"lat": -6.2077275596,
+"lon": 107.0090176549
+},
+{
+"adm4": "32.75.03.1003",
+"kelurahan": "Harapanbaru",
+"kecamatan": "Bekasi Utara",
+"kotkab": "Kota Bekasi",
+"provinsi": "Jawa Barat",
+"lat": -6.2161890965,
+"lon": 107.0167789719
+},
+{
+"adm4": "32.75.03.1004",
+"kelurahan": "Teluk Pucung",
+"kecamatan": "Bekasi Utara",
+"kotkab": "Kota Bekasi",
+"provinsi": "Jawa Barat",
+"lat": -6.2087593309,
+"lon": 107.0267023812
+},
+{
+"adm4": "36.71.06.1001",
+"kelurahan": "Paninggilan",
+"kecamatan": "Ciledug",
+"kotkab": "Kota Tangerang",
+"provinsi": "Banten",
+"lat": -6.247093513,
+"lon": 106.7132029756
+},
+{
+"adm4": "36.71.06.1002",
+"kelurahan": "Sudimara Barat",
+"kecamatan": "Ciledug",
+"kotkab": "Kota Tangerang",
+"provinsi": "Banten",
+"lat": -6.2313488685,
+"lon": 106.7053708889
+},
+{
+"adm4": "36.71.06.1003",
+"kelurahan": "Sudimara Timur",
+"kecamatan": "Ciledug",
+"kotkab": "Kota Tangerang",
+"provinsi": "Banten",
+"lat": -6.2322370732,
+"lon": 106.7175656819
+},
+{
+"adm4": "36.71.06.1004",
+"kelurahan": "Tajur",
+"kecamatan": "Ciledug",
+"kotkab": "Kota Tangerang",
+"provinsi": "Banten",
+"lat": -6.2380396329,
+"lon": 106.6936722642
+},
+{
+"adm4": "36.71.08.1001",
+"kelurahan": "Periuk",
+"kecamatan": "Periuk",
+"kotkab": "Kota Tangerang",
+"provinsi": "Banten",
+"lat": -6.1584947913,
+"lon": 106.5961807654
+},
+{
+"adm4": "36.71.08.1002",
+"kelurahan": "Gembor",
+"kecamatan": "Periuk",
+"kotkab": "Kota Tangerang",
+"provinsi": "Banten",
+"lat": -6.1749476354,
+"lon": 106.5778467129
+},
+{
+"adm4": "36.71.08.1003",
+"kelurahan": "Gebang Raya",
+"kecamatan": "Periuk",
+"kotkab": "Kota Tangerang",
+"provinsi": "Banten",
+"lat": -6.1739756946,
+"lon": 106.5907281428
+},
+{
+"adm4": "36.71.08.1004",
+"kelurahan": "Sangiang Jaya",
+"kecamatan": "Periuk",
+"kotkab": "Kota Tangerang",
+"provinsi": "Banten",
+"lat": -6.1823351407,
+"lon": 106.597008153
+},
+{
+"adm4": "32.73.21.1001",
+"kelurahan": "Batununggal",
+"kecamatan": "Bandung Kidul",
+"kotkab": "Kota Bandung",
+"provinsi": "Jawa Barat",
+"lat": -6.9525717867,
+"lon": 107.6320055639
+},
+{
+"adm4": "32.73.21.1002",
+"kelurahan": "Wates",
+"kecamatan": "Bandung Kidul",
+"kotkab": "Kota Bandung",
+"provinsi": "Jawa Barat",
+"lat": -6.9590100105,
+"lon": 107.6155524284
+},
+{
+"adm4": "32.73.21.1003",
+"kelurahan": "Mengger",
+"kecamatan": "Bandung Kidul",
+"kotkab": "Kota Bandung",
+"provinsi": "Jawa Barat",
+"lat": -6.9602515392,
+"lon": 107.6288646432
+},
+{
+"adm4": "32.73.21.1004",
+"kelurahan": "Kujangsari",
+"kecamatan": "Bandung Kidul",
+"kotkab": "Kota Bandung",
+"provinsi": "Jawa Barat",
+"lat": -6.9615085415,
+"lon": 107.6426713209
+},
+{
+"adm4": "32.73.23.1001",
+"kelurahan": "Cipamokolan",
+"kecamatan": "Rancasari",
+"kotkab": "Kota Bandung",
+"provinsi": "Jawa Barat",
+"lat": -6.9467688135,
+"lon": 107.675903877
+},
+{
+"adm4": "32.73.23.1002",
+"kelurahan": "Derwati",
+"kecamatan": "Rancasari",
+"kotkab": "Kota Bandung",
+"provinsi": "Jawa Barat",
+"lat": -6.9611215726,
+"lon": 107.6816723885
+},
+{
+"adm4": "32.73.23.1003",
+"kelurahan": "Manjahlega",
+"kecamatan": "Rancasari",
+"kotkab": "Kota Bandung",
+"provinsi": "Jawa Barat",
+"lat": -6.9473010564,
+"lon": 107.6669373958
+},
+{
+"adm4": "32.73.23.1004",
+"kelurahan": "Mekar Jaya",
+"kecamatan": "Rancasari",
+"kotkab": "Kota Bandung",
+"provinsi": "Jawa Barat",
+"lat": -6.9627704979,
+"lon": 107.6693709627
+},
+{
+"adm4": "33.74.02.1001",
+"kelurahan": "Bandarharjo",
+"kecamatan": "Semarang Utara",
+"kotkab": "Kota Semarang",
+"provinsi": "Jawa Tengah",
+"lat": -6.9546403985,
+"lon": 110.4164955064
+},
+{
+"adm4": "33.74.02.1002",
+"kelurahan": "Bulu Lor",
+"kecamatan": "Semarang Utara",
+"kotkab": "Kota Semarang",
+"provinsi": "Jawa Tengah",
+"lat": -6.9727833256,
+"lon": 110.4040781078
+},
+{
+"adm4": "33.74.02.1003",
+"kelurahan": "Plombokan",
+"kecamatan": "Semarang Utara",
+"kotkab": "Kota Semarang",
+"provinsi": "Jawa Tengah",
+"lat": -6.9714347625,
+"lon": 110.4095142999
+},
+{
+"adm4": "33.74.02.1004",
+"kelurahan": "Purwosari",
+"kecamatan": "Semarang Utara",
+"kotkab": "Kota Semarang",
+"provinsi": "Jawa Tengah",
+"lat": -6.9703637196,
+"lon": 110.4152843462
+},
+{
+"adm4": "33.74.05.1001",
+"kelurahan": "Sembungharjo",
+"kecamatan": "Genuk",
+"kotkab": "Kota Semarang",
+"provinsi": "Jawa Tengah",
+"lat": -6.9782199372,
+"lon": 110.4898617485
+},
+{
+"adm4": "33.74.05.1002",
+"kelurahan": "Kudu",
+"kecamatan": "Genuk",
+"kotkab": "Kota Semarang",
+"provinsi": "Jawa Tengah",
+"lat": -6.966979386,
+"lon": 110.499842272
+},
+{
+"adm4": "33.74.05.1003",
+"kelurahan": "Karangroto",
+"kecamatan": "Genuk",
+"kotkab": "Kota Semarang",
+"provinsi": "Jawa Tengah",
+"lat": -6.9626873524,
+"lon": 110.4940324667
+},
+{
+"adm4": "33.74.05.1004",
+"kelurahan": "Genuksari",
+"kecamatan": "Genuk",
+"kotkab": "Kota Semarang",
+"provinsi": "Jawa Tengah",
+"lat": -6.9625279638,
+"lon": 110.4751314665
+},
+{
+"adm4": "33.74.16.1001",
+"kelurahan": "Jerakah",
+"kecamatan": "Tugu",
+"kotkab": "Kota Semarang",
+"provinsi": "Jawa Tengah",
+"lat": -6.9779449981,
+"lon": 110.3625323233
+},
+{
+"adm4": "33.74.16.1002",
+"kelurahan": "Tugurejo",
+"kecamatan": "Tugu",
+"kotkab": "Kota Semarang",
+"provinsi": "Jawa Tengah",
+"lat": -6.9763052653,
+"lon": 110.3514074155
+},
+{
+"adm4": "33.74.16.1003",
+"kelurahan": "Karanganyar",
+"kecamatan": "Tugu",
+"kotkab": "Kota Semarang",
+"provinsi": "Jawa Tengah",
+"lat": -6.9739577155,
+"lon": 110.3386065541
+},
+{
+"adm4": "33.74.16.1004",
+"kelurahan": "Randugarut",
+"kecamatan": "Tugu",
+"kotkab": "Kota Semarang",
+"provinsi": "Jawa Tengah",
+"lat": -6.9698331815,
+"lon": 110.3263969944
+},
+{
+"adm4": "35.78.03.1001",
+"kelurahan": "Kalirungkut",
+"kecamatan": "Rungkut",
+"kotkab": "Kota Surabaya",
+"provinsi": "Jawa Timur",
+"lat": -7.3222987539,
+"lon": 112.7707031631
+},
+{
+"adm4": "35.78.03.1002",
+"kelurahan": "Rungkut Kidul",
+"kecamatan": "Rungkut",
+"kotkab": "Kota Surabaya",
+"provinsi": "Jawa Timur",
+"lat": -7.3295267808,
+"lon": 112.7731760739
+},
+{
+"adm4": "35.78.03.1003",
+"kelurahan": "Kedung Baruk",
+"kecamatan": "Rungkut",
+"kotkab": "Kota Surabaya",
+"provinsi": "Jawa Timur",
+"lat": -7.3156434096,
+"lon": 112.77744524
+},
+{
+"adm4": "35.78.03.1004",
+"kelurahan": "Penjaringansari",
+"kecamatan": "Rungkut",
+"kotkab": "Kota Surabaya",
+"provinsi": "Jawa Timur",
+"lat": -7.3197749126,
+"lon": 112.7860801207
+},
+{
+"adm4": "35.78.08.1001",
+"kelurahan": "Gubeng",
+"kecamatan": "Gubeng",
+"kotkab": "Kota Surabaya",
+"provinsi": "Jawa Timur",
+"lat": -7.2728999246,
+"lon": 112.7494946794
+},
+{
+"adm4": "35.78.08.1002",
+"kelurahan": "Mojo",
+"kecamatan": "Gubeng",
+"kotkab": "Kota Surabaya",
+"provinsi": "Jawa Timur",
+"lat": -7.2708867449,
+"lon": 112.7681564759
+},
+{
+"adm4": "35.78.08.1003",
+"kelurahan": "Airlangga",
+"kecamatan": "Gubeng",
+"kotkab": "Kota Surabaya",
+"provinsi": "Jawa Timur",
+"lat": -7.2730647592,
+"lon": 112.7577903407
+},
+{
+"adm4": "35.78.08.1004",
+"kelurahan": "Kertajaya",
+"kecamatan": "Gubeng",
+"kotkab": "Kota Surabaya",
+"provinsi": "Jawa Timur",
+"lat": -7.28227456,
+"lon": 112.7564217342
+},
+{
+"adm4": "17.71.01.1001",
+"kelurahan": "Pagar Dewa",
+"kecamatan": "Selebar",
+"kotkab": "Kota Bengkulu",
+"provinsi": "Bengkulu",
+"lat": -3.8406661585,
+"lon": 102.3207331977
+},
+{
+"adm4": "17.71.01.1002",
+"kelurahan": "Sukarami",
+"kecamatan": "Selebar",
+"kotkab": "Kota Bengkulu",
+"provinsi": "Bengkulu",
+"lat": -3.835550044,
+"lon": 102.3387209049
+},
+{
+"adm4": "17.71.01.1003",
+"kelurahan": "Pekan Sabtu",
+"kecamatan": "Selebar",
+"kotkab": "Kota Bengkulu",
+"provinsi": "Bengkulu",
+"lat": -3.8495358261,
+"lon": 102.3452581462
+},
+{
+"adm4": "17.71.01.1004",
+"kelurahan": "Bumu Ayu",
+"kecamatan": "Selebar",
+"kotkab": "Kota Bengkulu",
+"provinsi": "Bengkulu",
+"lat": -3.863341883,
+"lon": 102.3262525391
+},
+{
+"adm4": "17.71.03.1001",
+"kelurahan": "Berkas",
+"kecamatan": "Teluk Segara",
+"kotkab": "Kota Bengkulu",
+"provinsi": "Bengkulu",
+"lat": -3.7969626173,
+"lon": 102.2523177688
+},
+{
+"adm4": "17.71.03.1002",
+"kelurahan": "Pasar Baru",
+"kecamatan": "Teluk Segara",
+"kotkab": "Kota Bengkulu",
+"provinsi": "Bengkulu",
+"lat": -3.7946779675,
+"lon": 102.2529585552
+},
+{
+"adm4": "17.71.03.1003",
+"kelurahan": "Jitra",
+"kecamatan": "Teluk Segara",
+"kotkab": "Kota Bengkulu",
+"provinsi": "Bengkulu",
+"lat": -3.7927661104,
+"lon": 102.2537889842
+},
+{
+"adm4": "17.71.03.1004",
+"kelurahan": "Pasar Melintang",
+"kecamatan": "Teluk Segara",
+"kotkab": "Kota Bengkulu",
+"provinsi": "Bengkulu",
+"lat": -3.7950153088,
+"lon": 102.2573722779
+},
+{
+"adm4": "17.71.04.1001",
+"kelurahan": "Kandang Limun",
+"kecamatan": "Muara Bangka Hulu",
+"kotkab": "Kota Bengkulu",
+"provinsi": "Bengkulu",
+"lat": -3.7535192499,
+"lon": 102.2807540081
+},
+{
+"adm4": "17.71.04.1002",
+"kelurahan": "Bentiring",
+"kecamatan": "Muara Bangka Hulu",
+"kotkab": "Kota Bengkulu",
+"provinsi": "Bengkulu",
+"lat": -3.77627436,
+"lon": 102.3087275199
+},
+{
+"adm4": "17.71.04.1003",
+"kelurahan": "Pematang Gubernur",
+"kecamatan": "Muara Bangka Hulu",
+"kotkab": "Kota Bengkulu",
+"provinsi": "Bengkulu",
+"lat": -3.7570154286,
+"lon": 102.2913816588
+},
+{
+"adm4": "17.71.04.1004",
+"kelurahan": "Rawa Makmur",
+"kecamatan": "Muara Bangka Hulu",
+"kotkab": "Kota Bengkulu",
+"provinsi": "Bengkulu",
+"lat": -3.7776455242,
+"lon": 102.2766562964
+},
+{
+"adm4": "17.71.08.1001",
+"kelurahan": "Kampung Kelawi",
+"kecamatan": "Sungai Serut",
+"kotkab": "Kota Bengkulu",
+"provinsi": "Bengkulu",
+"lat": -3.7816150089,
+"lon": 102.2675907445
+},
+{
+"adm4": "17.71.08.1002",
+"kelurahan": "Sukamerindu",
+"kecamatan": "Sungai Serut",
+"kotkab": "Kota Bengkulu",
+"provinsi": "Bengkulu",
+"lat": -3.7862918161,
+"lon": 102.2699347612
+},
+{
+"adm4": "17.71.08.1003",
+"kelurahan": "Semarang",
+"kecamatan": "Sungai Serut",
+"kotkab": "Kota Bengkulu",
+"provinsi": "Bengkulu",
+"lat": -3.7882040836,
+"lon": 102.2975030956
+},
+{
+"adm4": "17.71.08.1004",
+"kelurahan": "Tanjung Agung",
+"kecamatan": "Sungai Serut",
+"kotkab": "Kota Bengkulu",
+"provinsi": "Bengkulu",
+"lat": -3.7843681979,
+"lon": 102.2788470071
+},
+{
+"adm4": "73.71.12.1001",
+"kelurahan": "Manggala",
+"kecamatan": "Manggala",
+"kotkab": "Kota Makassar",
+"provinsi": "Sulawesi Selatan",
+"lat": -5.1682259567,
+"lon": 119.4900859611
+},
+{
+"adm4": "73.71.12.1002",
+"kelurahan": "Bangkala",
+"kecamatan": "Manggala",
+"kotkab": "Kota Makassar",
+"provinsi": "Sulawesi Selatan",
+"lat": -5.1743873427,
+"lon": 119.4746292884
+},
+{
+"adm4": "73.71.12.1003",
+"kelurahan": "Tamangapa",
+"kecamatan": "Manggala",
+"kotkab": "Kota Makassar",
+"provinsi": "Sulawesi Selatan",
+"lat": -5.1813074972,
+"lon": 119.4995779868
+},
+{
+"adm4": "73.71.12.1004",
+"kelurahan": "Antang",
+"kecamatan": "Manggala",
+"kotkab": "Kota Makassar",
+"provinsi": "Sulawesi Selatan",
+"lat": -5.1614159205,
+"lon": 119.4729136207
+},
+{
+"adm4": "73.71.14.1001",
+"kelurahan": "Tamalanrea",
+"kecamatan": "Tamalanrea",
+"kotkab": "Kota Makassar",
+"provinsi": "Sulawesi Selatan",
+"lat": -5.1310777913,
+"lon": 119.5013853777
+},
+{
+"adm4": "73.71.14.1002",
+"kelurahan": "Kapasa",
+"kecamatan": "Tamalanrea",
+"kotkab": "Kota Makassar",
+"provinsi": "Sulawesi Selatan",
+"lat": -5.1206086525,
+"lon": 119.4994393114
+},
+{
+"adm4": "73.71.14.1003",
+"kelurahan": "Tamalanrea Indah",
+"kecamatan": "Tamalanrea",
+"kotkab": "Kota Makassar",
+"provinsi": "Sulawesi Selatan",
+"lat": -5.1326722291,
+"lon": 119.482726111
+},
+{
+"adm4": "73.71.14.1004",
+"kelurahan": "Parang Loe",
+"kecamatan": "Tamalanrea",
+"kotkab": "Kota Makassar",
+"provinsi": "Sulawesi Selatan",
+"lat": -5.1013375058,
+"lon": 119.4615203327
+},
+{
+"adm4": "12.71.11.1001",
+"kelurahan": "Suka Maju",
+"kecamatan": "Medan Johor",
+"kotkab": "Kota Medan",
+"provinsi": "Sumatera Utara",
+"lat": 3.5370267887,
+"lon": 98.6914581454
+},
+{
+"adm4": "12.71.11.1002",
+"kelurahan": "Titi Kuning",
+"kecamatan": "Medan Johor",
+"kotkab": "Kota Medan",
+"provinsi": "Sumatera Utara",
+"lat": 3.5340072461,
+"lon": 98.6851077292
+},
+{
+"adm4": "12.71.11.1003",
+"kelurahan": "Kedai Durian",
+"kecamatan": "Medan Johor",
+"kotkab": "Kota Medan",
+"provinsi": "Sumatera Utara",
+"lat": 3.5213941329,
+"lon": 98.6897172287
+},
+{
+"adm4": "12.71.11.1004",
+"kelurahan": "Pangkalan Mansur",
+"kecamatan": "Medan Johor",
+"kotkab": "Kota Medan",
+"provinsi": "Sumatera Utara",
+"lat": 3.534928772,
+"lon": 98.6708179681
+},
+{
+"adm4": "12.71.15.1001",
+"kelurahan": "Aur",
+"kecamatan": "Medan Maimun",
+"kotkab": "Kota Medan",
+"provinsi": "Sumatera Utara",
+"lat": 3.5798269389,
+"lon": 98.6819705162
+},
+{
+"adm4": "12.71.15.1002",
+"kelurahan": "Hamdan",
+"kecamatan": "Medan Maimun",
+"kotkab": "Kota Medan",
+"provinsi": "Sumatera Utara",
+"lat": 3.5783234194,
+"lon": 98.6794666589
+},
+{
+"adm4": "12.71.15.1003",
+"kelurahan": "Jati",
+"kecamatan": "Medan Maimun",
+"kotkab": "Kota Medan",
+"provinsi": "Sumatera Utara",
+"lat": 3.5741427224,
+"lon": 98.6764330565
+},
+{
+"adm4": "12.71.15.1004",
+"kelurahan": "Sukaraja",
+"kecamatan": "Medan Maimun",
+"kotkab": "Kota Medan",
+"provinsi": "Sumatera Utara",
+"lat": 3.5729990371,
+"lon": 98.6848257456
+}
+]

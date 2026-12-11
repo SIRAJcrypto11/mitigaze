@@ -16,3 +16,8 @@ next-env.d.ts
 apps/web/public/maplibre/
 web.log
 web.pid
+
+# deployment runtime artefacts
+tunnel.*
+.wrangler/
+apps/edge-api/node_modules/

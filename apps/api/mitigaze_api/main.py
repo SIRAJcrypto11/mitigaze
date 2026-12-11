@@ -47,7 +47,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="MitiGaze API", version="0.1.0", lifespan=lifespan,
               description="Hybrid satellite + community disaster intelligence for Indonesia. Data: BMKG, Copernicus Sentinel-1 (ESA), OpenStreetMap.")
-app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_list, allow_credentials=True,
+app.add_middleware(CORSMiddleware, allow_origins=get_settings().cors_list, allow_origin_regex=get_settings().cors_origin_regex or None, allow_credentials=True,
                    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"], allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-Correlation-ID"], expose_headers=["X-Correlation-ID"])
 
 
