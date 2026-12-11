@@ -1,0 +1,24 @@
+# One-command deploy: cp apps/api/.env.example apps/api/.env && docker compose up -d --build
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    environment: { POSTGRES_USER: mitigaze, POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}, POSTGRES_DB: mitigaze }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U mitigaze"], interval: 5s, retries: 20 }
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+    restart: unless-stopped
+  api:
+    build: ./apps/api
+    env_file: ./apps/api/.env
+    environment:
+      MITIGAZE_DATABASE_URL: postgresql://mitigaze:${POSTGRES_PASSWORD:-change-me}@db:5432/mitigaze
+      MITIGAZE_REDIS_URL: redis://redis:6379/0
+    volumes: [./apps/api/secrets:/app/secrets:ro]
+    depends_on: { db: { condition: service_healthy }, redis: { condition: service_started } }
+    ports: ["127.0.0.1:8000:8000"]
+    restart: unless-stopped
+volumes: { pgdata: {}, redisdata: {} }
