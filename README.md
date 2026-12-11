@@ -3,41 +3,24 @@
 **MitiGaze** — Hybrid satellite + community disaster intelligence for Indonesia.
 
 Nama sistem: **MitiGaze**  
-(Mitigasi + Gaze / melihat dari atas satelit). Mudah diingat orang Indonesia dan internasional. Domain yang cocok: miti.gaze, mitigaze.com, miti-gaze.id, mitigaze.id
+(Mitigasi + Gaze / melihat dari atas satelit). Mudah diingat orang Indonesia dan internasional. Domain yang cocok: mitigaze.com, mitigaze.id, miti-gaze.id
 
 ## Untuk Agent AI yang Akan Membangun
 
-Baca **semua** file plan di root repo ini, mulai dari:
+Baca **semua** file plan di root repo ini (00 sampai 15).
 
-1. `00-README-and-index.md`
-2. `01-vision-and-product-brief.md` (update nama jadi MitiGaze)
-3. `02-architecture-tech-stack.md`
-4. `03-data-pipelines-sentinel1-bmkg.md`
-5. `04-alerting-progressive-system.md`
-6. `05-ui-ux-design-system-and-tokens.md`
-7. `06-screens-flows-and-components.md`
-8. `07-roles-permissions-security.md`
-9. `08-database-schema-postgis.md`
-10. `09-implementation-roadmap-phases.md`
-11. `10-innovative-ideas-edge-cases.md`
+### File Baru (Advanced)
+- `11-microservices-architecture.md` — breakdown service, komunikasi, resilience
+- `12-bmkg-integration-detail.md` — endpoint akurat BMKG + strategi
+- `13-satellite-pipeline-advanced.md` — CDSE, STAC, multi-evidence flood detection
+- `14-beyond-human-planning.md` — fusion engine, predictive, digital twin ringan, dll.
+- `15-observability-security-ops.md` — monitoring, security, scalability, backup
 
 ### Instruksi Build
+- Nama produk: **MitiGaze**
+- Mulai dari Fase 0 di `09-implementation-roadmap-phases.md`
+- Ikuti microservices di 11, pipeline di 13, BMKG di 12
+- Jangan skip acceptance criteria
+- Alert hanya opt-in + geofencing
 
-- Nama produk di UI, title, dan dokumentasi: **MitiGaze**
-- Ikuti roadmap di file 09 mulai dari Fase 0.
-- Jangan skip acceptance criteria.
-- Gunakan stack di file 02 (Next.js + FastAPI + PostGIS + MapLibre + Cloudflare + Hostinger).
-- Design system wajib mengikuti tokens di file 05.
-- Alert hanya opt-in + geofencing (tidak ada blast massal).
-- Attribution data wajib.
-
-### Yang Dibutuhkan
-
-- Hostinger VPS/Business (Postgres + PostGIS + Python processing)
-- Cloudflare account (Pages, Workers, R2)
-- GitHub (repo ini)
-- WhatsApp Business API / BSP (untuk channel WA)
-- Akun Copernicus Data Space (gratis) untuk Sentinel-1
-- Domain (saran: mitigaze.com atau .id)
-
-Mulai build dari Fase 0. Buat folder `frontend/` dan `backend/` sesuai kebutuhan.
+Semua rencana sudah mencakup arsitektur microservices, integrasi BMKG detail, pipeline satelit lengkap, dan sistem yang lebih cerdas dari perencanaan biasa.
