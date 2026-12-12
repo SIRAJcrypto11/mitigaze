@@ -1,0 +1,27 @@
+name = "mitigaze-api"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# No cron trigger: the account is at the Workers Free limit of 5 crons. The living loop runs request-driven
+# (at most once per 15 min per isolate) and is pinged by scripts/healthcheck_and_recover.sh every 30 min.
+
+[vars]
+LLM_ENABLED = "1"
+LLM_MODEL = "default"
+LLM_API_URL = "https://app.snishop.com/api/ai/index.php/v1/chat/completions"
+# SNIJAGA_VERIFY_TOKEN lives in a Worker secret (wrangler secret put), never in this file.
+DEMO_MODE = "true"
+CORS_ORIGINS = "https://mitigaze.id,https://www.mitigaze.id,https://mitigaze.snishop.com,https://mitigaze.pages.dev,http://localhost:3000,http://127.0.0.1:3000"
+
+# Data store: SQLite-backed Durable Object (free plan). D1 free quota on this account is fully used by other projects.
+[[durable_objects.bindings]]
+name = "STORE"
+class_name = "MitiStore"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MitiStore"]
+
+[observability]
+enabled = true

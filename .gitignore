@@ -1,0 +1,23 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+apps/api/secrets/
+*.pem
+node_modules/
+.pytest_cache/
+api.log
+api.pid
+
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+apps/web/public/maplibre/
+web.log
+web.pid
+
+# deployment runtime artefacts
+tunnel.*
+.wrangler/
+apps/edge-api/node_modules/
