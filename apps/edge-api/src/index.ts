@@ -438,11 +438,52 @@ on("GET", "/api/v3/admin/overview", async ({ env, p }) => { need(p, "admin"); aw
   const [users, reps, aud, au24] = await Promise.all([all(env, "SELECT role, count(*) n FROM users GROUP BY role"), all(env, "SELECT status, count(*) n FROM reports GROUP BY status"), one(env, "SELECT count(*) n FROM audit_log"), one(env, "SELECT count(*) n FROM audit_log WHERE created_at > ?", ago(24 * H))]);
   return { users: Object.fromEntries(users.map((u: any) => [u.role, u.n])), reports: Object.fromEntries(reps.map((r: any) => [r.status, r.n])), audit_total: aud?.n || 0, audit_24h: au24?.n || 0, ai: aiStatus(env), living: await livingSnapshot(env), roles: ROLE_LABEL }; });
 
+// ---------- v3.5 external integration (public, read-only, CORS *) ----------
+const PUBLIC_API = new Set(["/api/v3/export/geojson", "/api/v3/proactive/advisories", "/api/v2/risk", "/health/deep", "/api/v1/ai/probe"]);
+const r3 = (n: number) => Math.round(n * 1000) / 1000;
+on("GET", "/api/v3/export/geojson", async ({ env, ctx }) => {
+  await migrate(env); await migrate33(env); await migrate34(env);
+  const [reps, feed, hz] = await Promise.all([
+    all(env, "SELECT id, lat, lon, type, status, report_kind, aid_category, people_count, depth_cm, photo_auth_status, created_at FROM reports WHERE public_visible=1 AND status IN ('verified','field_confirmed','resolved') AND created_at > ? ORDER BY created_at DESC LIMIT 300", ago(14 * 24 * H)),
+    proactiveFeed(env, null, null).catch(() => null),
+    hazards(env, ctx).catch(() => null) as Promise<any>,
+  ]);
+  const features: any[] = [];
+  for (const r of reps) features.push({ type: "Feature", id: "report-" + r.id, geometry: { type: "Point", coordinates: [r3(r.lon), r3(r.lat)] },
+    properties: { kind: "citizen_report", report_kind: r.report_kind || "hazard", type: r.type, aid_category: r.aid_category || null, people_count: r.people_count ?? null, depth_cm: r.depth_cm ?? null, status: r.status, photo_authenticity: r.photo_auth_status || null, created_at: r.created_at, precision_m: 100, source: "MitiGaze · laporan warga terverifikasi" } });
+  for (const a of feed?.advisories || []) if (Number.isFinite(a.lat) && Number.isFinite(a.lon)) features.push({ type: "Feature", id: "advisory-" + a.id, geometry: { type: "Point", coordinates: [r3(a.lon), r3(a.lat)] },
+    properties: { kind: "proactive_advisory", region: a.region_name, province: a.province, severity: a.severity, severity_label: a.severity_label, status: a.status, confidence_score: a.confidence_score, headline: a.headline, preventive_action: a.preventive_action, corroboration: a.corroboration, evidence_sources: (a.evidence_sources || []).map((e: any) => (typeof e === "string" ? e : e?.source || e?.name || e?.label)).filter(Boolean), updated_at: a.updated_at, source: "MitiGaze · AI proaktif" } });
+  for (const a of hz?.active || []) features.push({ type: "Feature", id: "area-" + a.key, geometry: { type: "Point", coordinates: [r3(a.lon), r3(a.lat)] },
+    properties: { kind: "risk_area", name: a.name, level: a.level, label: a.label, score: a.score, trend: a.trend, since: a.since, rain_next24_mm: a.rain_next24_mm, river_pct: a.river_pct, reports_48h: a.reports_48h, why: a.why, source: a.source } });
+  const body = { type: "FeatureCollection", name: "mitigaze-live", generated_at: now(),
+    counts: { citizen_report: reps.length, proactive_advisory: feed?.advisories?.length || 0, risk_area: hz?.active?.length || 0 },
+    attribution: "MitiGaze oleh SNISHOP.COM (PT SNISHOP Network Indonesia). Data: BMKG, Open-Meteo, GloFAS, PetaBencana.id, Copernicus Sentinel, laporan warga.",
+    disclaimer: "Bukan pengganti peringatan resmi BMKG/BNPB/BPBD. Koordinat laporan dibulatkan ±100 m.", features };
+  return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/geo+json; charset=utf-8", "Cache-Control": "public, max-age=60, s-maxage=60, stale-while-revalidate=300", "X-Content-Type-Options": "nosniff" } });
+});
+on("GET", "/api/v3/proactive/advisories", async ({ env }) => { const f = await proactiveFeed(env, null, null);
+  return { generated_at: f.generated_at, engine: f.engine, count: f.advisories.length, advisories: f.advisories.map((a: any) => ({ id: a.id, region: a.region_name, province: a.province, lat: r3(a.lat), lon: r3(a.lon), severity: a.severity, severity_label: a.severity_label, status: a.status, confidence_score: a.confidence_score, headline: a.headline, preventive_action: a.preventive_action, corroboration: a.corroboration, evidence_sources: a.evidence_sources, updated_at: a.updated_at })) }; });
+on("GET", "/api/v2/risk", async ({ env, ctx, url }) => { const lat = Number(url.searchParams.get("lat")), lon = Number(url.searchParams.get("lon"));
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new HttpError(422, "Parameter lat dan lon wajib, contoh ?lat=-6.2&lon=106.8");
+  const pt: any = await pointV2(env, ctx, lat, lon); return { location: pt.location, risk: pt.risk, weather: pt.weather ?? null, river: pt.river ?? null, ai: pt.ai ? { headline: pt.ai.headline, actions: pt.ai.actions, mode: pt.ai.mode } : null, generated_at: now() }; });
+const probeCache = { at: 0, v: null as any };
+on("GET", "/api/v1/ai/probe", async ({ env }) => {
+  if (probeCache.v && Date.now() - probeCache.at < 60_000) return { ...probeCache.v, cached: true };
+  let target: URL; try { target = new URL(env.LLM_API_URL || "https://ai.snishop.com/"); } catch { target = new URL("https://ai.snishop.com/"); }
+  const t0 = Date.now(); let v: any;
+  try { const r = await fetch(target.origin + "/", { method: "GET", signal: AbortSignal.timeout(6000), redirect: "manual" });
+    v = { host: target.host, reachable: true, http_status: r.status, server: r.headers.get("server") || null }; }
+  catch (e: any) { v = { host: target.host, reachable: false, http_status: null, error: String(e?.message || e).slice(0, 120) }; }
+  v = { ...v, latency_ms: Date.now() - t0, configured: !!env.LLM_API_URL, enabled: aiCfg(env).enabled, mode: aiStatus(env).mode, checked_at: now(), note: "Probe tanpa kredensial dari jaringan Cloudflare; tidak mengirim data." };
+  probeCache.at = Date.now(); probeCache.v = v; return v;
+});
+
 
 // ---------- fetch / CORS / errors ----------
 function corsHeaders(env: Env, req: Request): Record<string, string> {
   const o = req.headers.get("origin") || ""; const list = (env.CORS_ORIGINS || "").split(",").map((s) => s.trim());
   const okO = list.includes(o) || /^https:\/\/([a-z0-9-]+\.)?mitigaze\.pages\.dev$/.test(o);
+  if (!okO && PUBLIC_API.has(new URL(req.url).pathname)) return { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET,HEAD,OPTIONS", "Access-Control-Allow-Headers": "Content-Type,X-Request-ID,X-Correlation-ID", "Access-Control-Expose-Headers": "X-Correlation-ID" };
   return okO ? { "Access-Control-Allow-Origin": o, "Access-Control-Allow-Credentials": "true", "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS", "Access-Control-Allow-Headers": "Authorization,Content-Type,X-Request-ID,X-Correlation-ID", "Access-Control-Expose-Headers": "X-Correlation-ID", "Vary": "Origin" } : { "Vary": "Origin" };
 }
 function respond(env: Env, req: Request, data: unknown, status = 200, extra: Record<string, string> = {}) {

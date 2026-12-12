@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { X, ExternalLink, ChevronDown, Radar, Camera, Satellite, WifiOff, Megaphone, LifeBuoy, ArrowRight } from "lucide-react";
 import { BrandMark, Wordmark } from "./BrandMark";
+import { startTour } from "./OnboardingTour";
+import { CircleHelp, Plug, Copy, Check } from "lucide-react";
+import { API_ORIGIN } from "@/lib/api";
 
 export type Lang = "id" | "en";
 export const SNISHOP_URL = "https://snishop.com";
@@ -171,7 +174,10 @@ export function AboutSheet({ open, onClose }: { open: boolean; onClose: () => vo
             <div className="flex items-center gap-1"><LangToggle lang={lang} setLang={setLang} /><button onClick={onClose} aria-label={t.close} data-testid="about-close" className="motion -mr-2 inline-flex size-11 items-center justify-center rounded-md hover:bg-raised"><X className="size-5" strokeWidth={1.75} /></button></div>
           </div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 lg:px-6"><AboutContent lang={lang} compact /></div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 lg:px-6">
+          <button onClick={() => { onClose(); setTimeout(() => startTour("/"), 80); }} data-testid="about-tour" className="motion mb-5 flex min-h-14 w-full items-center gap-3 rounded-xl bg-raised px-3.5 py-2.5 text-left hover:bg-raised/70">
+            <CircleHelp className="size-5 shrink-0 text-accent" strokeWidth={1.75} /><span className="min-w-0 flex-1"><span className="block text-[15px] font-medium">{lang === "en" ? "Start interactive guide" : "Mulai panduan interaktif"}</span><span className="block text-[12px] text-muted">{lang === "en" ? "Step by step on every page, mobile & desktop" : "Langkah demi langkah di setiap halaman"}</span></span><ArrowRight className="size-4 shrink-0 text-muted" /></button>
+          <AboutContent lang={lang} compact /></div>
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-line px-4 py-3 pb-[calc(12px+var(--safe-b))] lg:px-6 lg:pb-3">
           <Link href="/lapor" onClick={onClose} data-testid="about-cta-lapor" className="motion inline-flex h-11 items-center gap-2 rounded-md bg-ink px-4 text-[14px] font-medium text-surface hover:bg-ink/90"><Megaphone className="size-4" strokeWidth={1.75} />{t.ctaReport}</Link>
           <Link href="/lapor?mode=bantuan" onClick={onClose} className="motion inline-flex h-11 items-center gap-2 rounded-md bg-surface px-4 text-[14px] font-medium text-ink ring-1 ring-inset ring-line hover:bg-raised"><LifeBuoy className="size-4" strokeWidth={1.75} />{t.ctaAid}</Link>
@@ -192,5 +198,38 @@ export function DevCredit({ className = "" }: { className?: string }) {
       <span aria-hidden className="text-subtle">·</span><span>PT SNISHOP Network Indonesia</span>
       <span aria-hidden className="text-subtle">·</span><Link href="/tentang" className="font-medium text-ink underline underline-offset-4">Tentang MitiGaze</Link>
     </p>
+  );
+}
+
+const ENDPOINTS: { path: string; id: string; en: string }[] = [
+  { path: "/api/v3/export/geojson", id: "GeoJSON (RFC 7946): laporan warga terverifikasi, peringatan dini AI, dan area risiko aktif. Siap untuk QGIS, ArcGIS, Leaflet, dashboard BPBD, atau ERP.", en: "GeoJSON (RFC 7946): verified citizen reports, AI early warnings and active risk areas. Ready for QGIS, ArcGIS, Leaflet, BPBD dashboards or ERP." },
+  { path: "/api/v3/proactive/advisories", id: "Peringatan dini AI proaktif: wilayah, tingkat, skor keyakinan, langkah pencegahan, dan sumber.", en: "Proactive AI advisories: region, severity, confidence, preventive action and sources." },
+  { path: "/api/v2/risk?lat=-6.2&lon=106.8", id: "Skor risiko, cuaca, dan debit sungai untuk satu titik koordinat.", en: "Risk score, weather and river discharge for one coordinate." },
+  { path: "/health/deep", id: "Status 8 konektor data live untuk pemantauan uptime.", en: "Status of 8 live data connectors for uptime monitoring." },
+];
+/** v3.5 public integration endpoints (read-only, CORS open). */
+export function IntegrationCard({ lang }: { lang: Lang }) {
+  const [open, setOpen] = useState(false); const [copied, setCopied] = useState<string | null>(null); const en = lang === "en";
+  const copy = (u: string) => { navigator.clipboard?.writeText(u).then(() => { setCopied(u); setTimeout(() => setCopied(null), 1500); }).catch(() => undefined); };
+  return (
+    <section className="rounded-xl ring-1 ring-inset ring-line" data-testid="api-card">
+      <button onClick={() => setOpen((x) => !x)} aria-expanded={open} data-testid="api-toggle" className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left">
+        <Plug className="size-5 shrink-0 text-accent" strokeWidth={1.75} />
+        <span className="min-w-0 flex-1"><span className="block text-[16px] font-semibold tracking-[-0.01em]">{en ? "API & system integration" : "API & Integrasi Sistem"}</span><span className="block text-[13px] text-muted">{en ? "Public, read-only, CORS open. No key needed." : "Publik, hanya baca, CORS terbuka. Tanpa kunci."}</span></span>
+        <ChevronDown className={"size-5 shrink-0 text-muted transition-transform " + (open ? "rotate-180" : "")} strokeWidth={1.75} />
+      </button>
+      {open && (
+        <div className="border-t border-line px-4 pb-4" data-testid="api-body">
+          <ul className="divide-y divide-line">{ENDPOINTS.map((e) => { const u = API_ORIGIN + e.path; return (
+            <li key={e.path} className="py-3" data-testid="api-endpoint">
+              <div className="flex items-center gap-2"><span className="shrink-0 rounded bg-raised px-1.5 py-0.5 font-mono text-[11px] font-medium text-ok-ink">GET</span>
+                <a href={u} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 break-all font-mono text-[13px] text-ink underline-offset-4 hover:underline">{e.path}</a>
+                <button onClick={() => copy(u)} aria-label={(en ? "Copy " : "Salin ") + e.path} className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-ink">{copied === u ? <Check className="size-4 text-ok-ink" /> : <Copy className="size-4" strokeWidth={1.75} />}</button></div>
+              <p className="mt-1 text-[13px] leading-relaxed text-muted">{en ? e.en : e.id}</p>
+            </li>); })}</ul>
+          <p className="mt-1 break-all text-[12px] text-subtle">Base URL: <span className="font-mono">{API_ORIGIN}</span> · {en ? "Report coordinates are rounded to ±100 m. Write access (reports, triage) requires a role token." : "Koordinat laporan dibulatkan ±100 m. Akses tulis (laporan, triase) memerlukan token peran."}</p>
+        </div>
+      )}
+    </section>
   );
 }

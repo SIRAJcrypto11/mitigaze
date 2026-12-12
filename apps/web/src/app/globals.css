@@ -159,3 +159,8 @@ html { caret-color: var(--accent); scrollbar-color: var(--line) transparent; }
 .drawer-fade { animation: fade-in 200ms ease-out both; }
 @media (prefers-reduced-motion: reduce) { .drawer-in, .drawer-fade { animation: none; } }
 
+
+/* v3.5 onboarding spotlight */
+.tour-spot { box-shadow: 0 0 0 9999px rgba(15, 23, 42, .55), 0 0 0 2px var(--accent); transition: left 220ms ease, top 220ms ease, width 220ms ease, height 220ms ease; }
+.tour-card { animation: fade-in 180ms ease-out both; transition: top 220ms ease, left 220ms ease; }
+@media (prefers-reduced-motion: reduce) { .tour-spot, .tour-card { transition: none; animation: none; } }

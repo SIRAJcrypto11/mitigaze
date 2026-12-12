@@ -47,7 +47,7 @@ export default function AlertsPage() {
             )}
           </Sec>
 
-          <Sec label={"Area aktif" + (hz ? " · " + hz.active.length + " dari " + hz.areas.length : "")} id="hazard-areas" aside={hz ? "diperbarui " + ago(hz.generated_at) : undefined}>
+          <Sec label={"Area aktif" + (hz ? " · " + hz.active.length + " dari " + hz.areas.length : "")} id="hazard-areas" tour="alerts-areas" aside={hz ? "diperbarui " + ago(hz.generated_at) : undefined}>
             <div className="mt-2 flex gap-1" role="tablist">{FILTERS.map(([k, l]) => <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)} className={"motion h-11 rounded-lg px-3.5 text-[14px] " + (filter === k ? "bg-ink font-medium text-surface" : "text-muted hover:bg-raised")}>{l}</button>)}</div>
             {err && !hz ? <p className="mt-3 text-[14px] text-muted">{err} <button onClick={load} className="h-11 font-medium text-ink underline underline-offset-4">Coba lagi</button></p>
               : !hz ? <div className="mt-3 space-y-3">{[0, 1, 2].map((i) => <div key={i} className="skel h-16" />)}</div>

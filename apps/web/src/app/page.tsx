@@ -2,7 +2,8 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Search, Layers, LocateFixed, X, ChevronUp, ChevronDown, ExternalLink, Megaphone, Loader2, Activity } from "lucide-react";
+import { Search, Layers, LocateFixed, X, ChevronUp, ChevronDown, ExternalLink, Megaphone, Loader2, Activity, CircleHelp } from "lucide-react";
+import { startTour } from "@/components/OnboardingTour";
 import type { Basemap, Overlay, FC, Picked } from "@/components/LiveMap";
 import { API_ORIGIN } from "@/lib/api";
 import { BrandMark } from "@/components/BrandMark";
@@ -51,6 +52,7 @@ export default function PetaPage() {
   const [sel, setSel] = useState<Picked | null>(null);
   const [q, setQ] = useState(""); const [hits, setHits] = useState<{ name: string; detail: string; lat: number; lon: number; source: string }[]>([]);
   const [layersOpen, setLayersOpen] = useState(false); const [tab, setTab] = useState<Tab>("ringkas"); const [expanded, setExpanded] = useState(false); const [minimized, setMinimized] = useState(false); const touchY = useRef<number | null>(null); const [locating, setLocating] = useState(false);
+  useEffect(() => { const h = (e: Event) => { if ((e as CustomEvent<string>).detail === "panel") { setLayersOpen(false); setMinimized(false); setExpanded(false); } }; window.addEventListener("mg:tour-prep", h); return () => window.removeEventListener("mg:tour-prep", h); }, []);
   const bboxRef = useRef<string>("");
 
   useEffect(() => { try { const s = JSON.parse(localStorage.getItem("mg:pt") || "null"); if (s?.lat) { setPt(s); setView({ center: [s.lon, s.lat], zoom: 9, key: 0 }); } const b = localStorage.getItem("mg:basemap") as Basemap | null; if (b) setBasemap(b); } catch {} }, []);
@@ -113,7 +115,7 @@ export default function PetaPage() {
         <button onClick={openAbout} aria-label="Tentang MitiGaze" data-testid="about-btn-map" className="float pointer-events-auto relative flex size-11 shrink-0 items-center justify-center rounded-lg bg-surface text-ink lg:hidden"><BrandMark size={24} /><span aria-hidden className="absolute -bottom-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full bg-surface font-mono text-[10px] font-semibold leading-none text-muted ring-1 ring-line">i</span></button>
         <div className="pointer-events-auto relative min-w-0 flex-1 lg:max-w-md">
           <Search className="pointer-events-none absolute left-3 top-3 size-5 text-muted" strokeWidth={SW} />
-          <input aria-label="Cari lokasi" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari kelurahan, kota, alamat" inputMode="search" enterKeyHint="search"
+          <input aria-label="Cari lokasi" data-tour="map-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari kelurahan, kota, alamat" inputMode="search" enterKeyHint="search"
             className="float h-11 w-full rounded-lg bg-surface pl-10 pr-9 text-base text-ink placeholder:text-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-accent" />
           {q && <button aria-label="Hapus pencarian" onClick={() => setQ("")} className="absolute right-1 top-0 flex size-11 items-center justify-center text-muted"><X className="size-4" strokeWidth={SW} /></button>}
           {hits.length === 0 && <div className="mt-2 flex"><ProactiveChip /></div>}
@@ -125,8 +127,9 @@ export default function PetaPage() {
           )}
         </div>
         <div className="pointer-events-auto flex flex-col gap-2">
-          <button aria-label="Lapisan peta" aria-expanded={layersOpen} onClick={() => setLayersOpen((x) => !x)} className={"float flex size-11 items-center justify-center rounded-lg " + (layersOpen ? "bg-ink text-surface" : "bg-surface text-ink")}><Layers className="size-5" strokeWidth={SW} /></button>
-          <Link href={"/lapor?lat=" + pt.lat.toFixed(5) + "&lon=" + pt.lon.toFixed(5)} aria-label="Laporkan kondisi di titik ini" className="float flex size-11 items-center justify-center rounded-lg bg-ink text-surface lg:hidden"><Megaphone className="size-5" strokeWidth={SW} /></Link>
+          <button aria-label="Lapisan peta" data-tour="map-layers" aria-expanded={layersOpen} onClick={() => setLayersOpen((x) => !x)} className={"float flex size-11 items-center justify-center rounded-lg " + (layersOpen ? "bg-ink text-surface" : "bg-surface text-ink")}><Layers className="size-5" strokeWidth={SW} /></button>
+          <Link href={"/lapor?lat=" + pt.lat.toFixed(5) + "&lon=" + pt.lon.toFixed(5)} aria-label="Laporkan kondisi di titik ini" data-tour="map-report" className="float flex size-11 items-center justify-center rounded-lg bg-ink text-surface lg:hidden"><Megaphone className="size-5" strokeWidth={SW} /></Link>
+          <button aria-label="Panduan · Mulai panduan halaman ini" data-testid="tour-btn-map" onClick={() => startTour()} className="float flex size-11 items-center justify-center rounded-lg bg-surface text-ink lg:hidden"><CircleHelp className="size-5" strokeWidth={SW} /></button>
           <button aria-label="Gunakan lokasi saya" onClick={locate} className="float flex size-11 items-center justify-center rounded-lg bg-surface text-ink">{locating ? <Loader2 className="size-5 animate-spin" strokeWidth={SW} /> : <LocateFixed className="size-5" strokeWidth={SW} />}</button>
         </div>
       </div>
@@ -155,7 +158,7 @@ export default function PetaPage() {
         </button>
       )}
       {/* single exclusive surface: point sheet OR feature inspector OR (mobile) layer drawer; map stays visible */}
-      <section aria-label={sel ? "Detail objek peta" : "Kondisi live titik terpilih"} data-testid="panel" data-state={minimized ? "min" : expanded ? "expanded" : "peek"}
+      <section aria-label={sel ? "Detail objek peta" : "Kondisi live titik terpilih"} data-testid="panel" data-tour="map-panel" data-state={minimized ? "min" : expanded ? "expanded" : "peek"}
         style={{ ["--peek" as string]: sel ? "320px" : "304px" }}
         className={"sheet float absolute inset-x-0 bottom-[calc(var(--nav-h)+var(--safe-b))] z-20 flex h-[min(72dvh,620px)] flex-col rounded-t-2xl bg-surface lg:inset-y-3 lg:bottom-3 lg:left-auto lg:right-3 lg:h-auto lg:w-[384px] lg:rounded-2xl " + (expanded ? "sheet-open " : "") + (layersOpen || minimized ? "max-lg:hidden" : "")}
         onTouchStart={(e) => { touchY.current = e.touches[0].clientY; }}
@@ -174,7 +177,7 @@ export default function PetaPage() {
             </div>
             <div className="sheet-scroll min-h-0 flex-1 px-4 pb-3">{info && <Details info={info} tab={tab} quakes={quakes} quakeAt={quakeAt} onQuake={(x) => go(x.lat, x.lon, 7)} />}</div>
             <div className="shrink-0 border-t border-line px-4 py-2.5">
-              <Link href={"/lapor?lat=" + pt.lat.toFixed(5) + "&lon=" + pt.lon.toFixed(5)} data-testid="report-cta" className="flex h-12 items-center justify-center gap-2 rounded-lg bg-ink text-sm font-medium text-surface"><Megaphone className="size-4" strokeWidth={SW} />Laporkan kondisi di titik ini</Link>
+              <Link href={"/lapor?lat=" + pt.lat.toFixed(5) + "&lon=" + pt.lon.toFixed(5)} data-testid="report-cta" data-tour="map-report" className="flex h-12 items-center justify-center gap-2 rounded-lg bg-ink text-sm font-medium text-surface"><Megaphone className="size-4" strokeWidth={SW} />Laporkan kondisi di titik ini</Link>
             </div>
           </>
         )}

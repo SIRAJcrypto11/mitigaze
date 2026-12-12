@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { Megaphone, LifeBuoy } from "lucide-react";
-import { AboutContent, LangToggle, useLang, DevCredit } from "@/components/About";
+import { AboutContent, LangToggle, useLang, DevCredit, IntegrationCard } from "@/components/About";
 
 export default function TentangPage() {
   const [lang, setLang] = useLang();
@@ -14,6 +14,7 @@ export default function TentangPage() {
         <LangToggle lang={lang} setLang={setLang} />
       </header>
       <div className="mt-6"><AboutContent lang={lang} /></div>
+      <div className="mt-8"><IntegrationCard lang={lang} /></div>
       <div className="mt-8 flex flex-wrap gap-2">
         <Link href="/lapor" className="motion inline-flex h-11 items-center gap-2 rounded-md bg-ink px-4 text-[14px] font-medium text-surface hover:bg-ink/90"><Megaphone className="size-4" strokeWidth={1.75} />{en ? "Report incident" : "Lapor kejadian"}</Link>
         <Link href="/lapor?mode=bantuan" className="motion inline-flex h-11 items-center gap-2 rounded-md bg-surface px-4 text-[14px] font-medium text-ink ring-1 ring-inset ring-line hover:bg-raised"><LifeBuoy className="size-4" strokeWidth={1.75} />{en ? "Need help" : "Butuh bantuan"}</Link>

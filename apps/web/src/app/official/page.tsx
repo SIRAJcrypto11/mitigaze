@@ -21,7 +21,7 @@ export default function OfficialPage() {
   if (RANK[role] < RANK.volunteer) return (
     <div className="mx-auto w-full max-w-3xl px-4 pt-4 lg:px-8 lg:pt-8">
       <PageHead kicker="Ruang operasi" title="Ruang operasi" sub="Untuk relawan, petugas BPBD, admin, dan owner. Masuk dulu dengan peran yang sesuai." />
-      <Link href="/saya" className={btnPri + " mt-6"}>Pilih peran di Profil</Link>
+      <Link href="/saya" data-tour="ops-gate" className={btnPri + " mt-6"}>Pilih peran di Profil</Link>
     </div>
   );
   return <Ops role={role} name={userName} />;
@@ -48,7 +48,7 @@ function Ops({ role, name }: { role: string; name: string | null }) {
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pb-8 pt-4 lg:px-8 lg:pt-8">
       <PageHead kicker={"Ruang operasi · " + ROLE_LABEL[role]} title="Ruang operasi" sub={(name || ROLE_LABEL[role]) + ". Laporan warga, area aktif, kesehatan sumber data, dan jejak audit dalam satu layar."}
-        aside={<div className="flex items-center gap-2"><Link href="/updates" className="h-11 px-2 text-[13px] leading-[44px] text-muted underline underline-offset-4">Pembaruan v3.4</Link><button onClick={loadAll} className={btnSec} aria-label="Muat ulang"><RefreshCw className="size-4" />Muat ulang</button></div>} />
+        aside={<div className="flex items-center gap-2"><Link href="/updates" className="h-11 px-2 text-[13px] leading-[44px] text-muted underline underline-offset-4">Pembaruan v3.5</Link><button onClick={loadAll} className={btnSec} aria-label="Muat ulang"><RefreshCw className="size-4" />Muat ulang</button></div>} />
       <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-b border-line pb-5 sm:grid-cols-4 lg:grid-cols-6" data-testid="stats">
         <Tile k="Area Waspada+" v={hz ? hz.active.length : null} />
         <Tile k="Laporan terbuka" v={reps ? open : null} />
@@ -71,12 +71,12 @@ function Ops({ role, name }: { role: string; name: string | null }) {
             )}
           </Sec>
           <ProactiveRunLog canRun={off} />
-          <Sec label={"Triase laporan warga" + (reps ? " · " + reps.length : "")} id="triage" aside={(aidOpen ? aidOpen + " butuh bantuan · " : "") + open + " terbuka"}>
+          <Sec label={"Triase laporan warga" + (reps ? " · " + reps.length : "")} id="triage" tour="ops-triage" aside={(aidOpen ? aidOpen + " butuh bantuan · " : "") + open + " terbuka"}>
             {err ? <p className="mt-3 text-[14px] text-danger">{err}</p> : !reps ? <div className="mt-3 space-y-2"><div className="skel h-14" /><div className="skel h-14" /></div>
               : reps.length === 0 ? <p className="mt-3 text-[14px] text-muted">Belum ada laporan.</p>
               : <ul className="mt-1 divide-y divide-line" data-testid="triage-list">{reps.map((r) => <RepRow key={r.id} r={r} role={role} onDone={() => { loadReps(); loadAudit(); }} />)}</ul>}
           </Sec>
-          <Sec label="Area aktif · Indonesia" id="national-monitor" aside={hz ? ago(hz.generated_at) : undefined}>
+          <Sec label="Area aktif · Indonesia" id="national-monitor" tour="ops-monitor" aside={hz ? ago(hz.generated_at) : undefined}>
             {!hz ? <div className="skel mt-3 h-24" /> : hz.active.length === 0 ? <p className="mt-3 text-[15px] text-muted">Tidak ada area Waspada ke atas saat ini.</p> : <ul className="mt-1 divide-y divide-line">{hz.active.slice(0, 10).map((a) => (
               <li key={a.key}><button onClick={() => showArea(a)} data-testid="ops-area-row" className="motion -mx-2 flex w-[calc(100%+16px)] items-start justify-between gap-3 rounded-lg px-2 py-3 text-left hover:bg-raised/70">
                 <span className="min-w-0"><span className="flex items-center gap-2 text-[16px] font-semibold tracking-[-0.01em]">{a.name}</span><AreaChips a={a} /></span>
@@ -84,7 +84,7 @@ function Ops({ role, name }: { role: string; name: string | null }) {
           </Sec>
         </div>
         <div className="space-y-8">
-          <Sec label="Sistem hidup · sumber data" id="health-panel" aside={health ? (health.status === "ok" ? "semua normal" : health.status) : undefined}>
+          <Sec label="Sistem hidup · sumber data" id="health-panel" tour="ops-ai" aside={health ? (health.status === "ok" ? "semua normal" : health.status) : undefined}>
             {!health ? <div className="skel mt-3 h-40" /> : <table className="mt-1 w-full text-[13px]"><tbody className="divide-y divide-line">{health.checks.map((c) => (
               <tr key={c.name}><td className="py-2"><span className="inline-flex items-center gap-2"><span className={"size-2 rounded-full " + (c.ok ? "bg-ok" : "bg-danger")} />{CHECK[c.name] || c.name}</span></td><td className="max-w-[150px] truncate py-2 text-[12px] text-muted" title={String(c.detail ?? c.error ?? "")}>{c.ok ? String(c.detail ?? "ok").replace(/T(\d\d:\d\d).*$/, " $1 UTC") : c.error}</td><td className="py-2 text-right font-mono tabular-nums text-subtle">{c.latency_ms}ms</td></tr>))}</tbody></table>}
           </Sec>

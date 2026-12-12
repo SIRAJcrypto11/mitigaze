@@ -57,12 +57,12 @@ export default function LaporPage() {
   return (
     <div className="mx-auto w-full max-w-6xl px-4 pb-8 pt-4 lg:px-8 lg:pt-8">
       <PageHead kicker="Lapor" title={mode === "aid" ? "Minta bantuan darurat" : "Laporkan kondisi"} sub={mode === "aid" ? "Tanpa akun dan tanpa nama. Sebutkan kebutuhan, lokasi, dan jumlah warga terdampak. Foto kamera langsung membantu petugas memprioritaskan." : "Tanpa akun dan tanpa nama. Lokasi, foto kamera langsung, dan kondisi dicek otomatis terhadap Sentinel, hujan, dan laporan sekitar, lalu ditinjau petugas."} />
-      <div role="tablist" aria-label="Jenis laporan" data-testid="lapor-mode" className="mt-5 grid w-full max-w-md grid-cols-2 gap-1 rounded-lg bg-raised p-1">
+      <div role="tablist" aria-label="Jenis laporan" data-testid="lapor-mode" data-tour="lapor-mode" className="mt-5 grid w-full max-w-md grid-cols-2 gap-1 rounded-lg bg-raised p-1">
         {([["hazard", "Lapor kejadian", Megaphone], ["aid", "Butuh bantuan", LifeBuoy]] as [Mode, string, LucideIcon][]).map(([m, l, I]) => <button key={m} role="tab" aria-selected={mode === m} data-mode={m} onClick={() => setMode(m)} className={"motion flex h-11 items-center justify-center gap-2 rounded-md text-[15px] " + (mode === m ? "bg-surface font-semibold text-ink shadow-[0_1px_2px_rgba(15,23,42,.12)]" : "text-muted hover:text-ink")}><I className={"size-4 " + (mode === m ? (m === "aid" ? "text-danger" : "text-accent") : "")} strokeWidth={1.75} />{l}</button>)}
       </div>
       <div className="mt-6 gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
         <div className="space-y-6">
-          <Sec label="1. Pilih lokasi">
+          <Sec label="1. Pilih lokasi" tour="lapor-location">
             <div className="mt-3"><PinPicker pos={pos} onPick={setPos} /></div>
             <div className="mt-2 flex items-center gap-3">
               <button onClick={gps} className={btnSec + " shrink-0 whitespace-nowrap"}>{locating ? <Loader2 className="size-4 animate-spin" /> : <LocateFixed className="size-4" strokeWidth={1.75} />}Pakai GPS</button>
@@ -70,7 +70,7 @@ export default function LaporPage() {
             </div>
           </Sec>
           {mode === "aid" ? (
-          <Sec label="2. Kebutuhan bantuan" id="aid-step">
+          <Sec label="2. Kebutuhan bantuan" id="aid-step" tour="lapor-category">
             <p className="mt-1 text-[14px] text-muted" data-testid="aid-helper">Permintaan bantuan darurat masuk antrean prioritas petugas di Ruang Operasi.</p>
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5" role="radiogroup" aria-label="Jenis bantuan">{AIDS.map((k) => { const I = AID_ICON[k]; const on = aid === k; return <button key={k} role="radio" aria-checked={on} onClick={() => setAid(k)} data-testid="aid-tile" data-aid={k} className={"motion press flex min-h-[52px] items-center gap-2.5 rounded-xl px-3 text-left text-[15px] sm:flex-col sm:items-start sm:justify-center sm:gap-1.5 sm:py-3 " + (on ? "bg-danger/5 font-medium text-ink ring-2 ring-inset ring-danger/70" : "bg-surface text-ink ring-1 ring-inset ring-line hover:bg-raised")}><I className={"size-5 shrink-0 " + (on ? "text-danger" : "text-muted")} strokeWidth={1.75} /><span className="min-w-0 leading-tight">{AID_LABEL[k]}</span></button>; })}</div>
             <div className="mt-4 grid gap-4 sm:grid-cols-[200px_1fr]">
@@ -80,7 +80,7 @@ export default function LaporPage() {
             </div>
           </Sec>
           ) : (
-          <Sec label="2. Jenis kejadian">
+          <Sec label="2. Jenis kejadian" tour="lapor-category">
             <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Jenis kejadian">{TYPES.map((k) => { const I = TYPE_ICON[k]; const on = type === k; return <button key={k} role="radio" aria-checked={on} onClick={() => setType(k)} data-testid="type-tile" className={"motion press flex min-h-[52px] items-center gap-2.5 rounded-xl px-3 text-left text-[15px] " + (on ? "bg-accent/10 font-medium text-ink ring-2 ring-inset ring-accent" : "bg-surface text-ink ring-1 ring-inset ring-line hover:bg-raised")}><I className={"size-5 shrink-0 " + (on ? "text-accent" : "text-muted")} strokeWidth={1.75} /><span className="min-w-0 leading-tight">{TYPE_LABEL[k]}</span></button>; })}</div>
             <div className="mt-4 grid gap-4 sm:grid-cols-[140px_1fr]">
               <label className="block"><span className="text-[14px] font-medium">Kedalaman air</span><span className="relative mt-1.5 block"><input inputMode="numeric" aria-label="Kedalaman air dalam cm" value={depth} onChange={(e) => setDepth(e.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="0" className={field + " pr-10 font-mono"} /><span className="pointer-events-none absolute right-3 top-3 text-[13px] text-subtle">cm</span></span></label>
@@ -89,7 +89,7 @@ export default function LaporPage() {
             </div>
           </Sec>
           )}
-          <Sec label="3. Foto kondisi langsung" aside="opsional" id="photo-step">
+          <Sec label="3. Foto kondisi langsung" aside="opsional" id="photo-step" tour="lapor-photo">
             <div className="mt-3"><CameraCapture value={photo} onChange={setPhoto} /></div>
           </Sec>
           {err && <p role="alert" className="text-[14px] text-danger">{err}</p>}

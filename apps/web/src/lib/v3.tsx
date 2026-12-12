@@ -42,9 +42,9 @@ export function PageHead({ kicker, title, sub, aside }: { kicker: string; title:
     </header>
   );
 }
-export function Sec({ label, aside, children, className = "", id }: { label: string; aside?: ReactNode; children: ReactNode; className?: string; id?: string }) {
+export function Sec({ label, aside, children, className = "", id, tour }: { label: string; aside?: ReactNode; children: ReactNode; className?: string; id?: string; tour?: string }) {
   return (
-    <section className={className} id={id} data-testid={id}>
+    <section className={className} id={id} data-testid={id} data-tour={tour}>
       <div className="flex items-baseline justify-between gap-3 border-b border-line pb-2"><h2 className="min-w-0 text-[17px] font-semibold leading-snug tracking-[-0.02em] lg:text-[18px]">{label}</h2>{aside && <span className="shrink-0 text-[13px] tabular-nums text-subtle">{aside}</span>}</div>
       {children}
     </section>

@@ -74,7 +74,7 @@ export function Heartbeat({ feed }: { feed: Feed; compact?: boolean }) {
   const e = feed.engine, r = feed.latest_run;
   const stages = r?.pipeline_trace.filter((s) => s.stage !== "galat") || [];
   return (
-    <div data-testid="proactive-heartbeat">
+    <div data-testid="proactive-heartbeat" data-tour="alerts-pipeline">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px]">
         <span className="inline-flex items-center gap-2 font-medium"><span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-ok opacity-60" /><span className="relative inline-flex size-2 rounded-full bg-ok" /></span>Pemindaian otomatis tiap 15 menit · Data langsung</span>
         <span className="inline-flex items-center gap-1.5 text-muted"><Clock className="size-3.5" />terakhir <span className="tabular-nums text-ink">{wib(e.last_run_at, false)}</span> · berikutnya <span className="tabular-nums text-ink">{wib(e.next_run_at, false)}</span></span>
@@ -109,7 +109,7 @@ export function NotifyControl() {
   const active = on && perm === "granted";
   return (
     <div data-testid="proactive-notify">
-      <div className="flex min-h-14 items-center gap-2 rounded-xl bg-raised py-1.5 pl-3.5 pr-1.5" data-testid="notify-bar">
+      <div className="flex min-h-14 items-center gap-2 rounded-xl bg-raised py-1.5 pl-3.5 pr-1.5" data-testid="notify-bar" data-tour="alerts-notify">
         {active ? <BellRing className="size-[18px] shrink-0 text-ok-ink" /> : <BellOff className="size-[18px] shrink-0 text-muted" />}
         <p className="min-w-0 flex-1 text-[14px] leading-snug"><span className="font-medium">{active ? "Notifikasi aktif" : "Peringatan dini ke perangkat ini"}</span><span className="block text-[12px] text-muted max-[379px]:hidden">{active ? "deteksi baru & eskalasi" : "satu ketuk, bisa dimatikan"}</span></p>
         {active ? <>
@@ -149,11 +149,11 @@ function signalLine(a: Advisory) {
   const uniq = [...new Set(out)];
   return idn(uniq.slice(0, 2).join(" · ") || (a.headline.split(" — ")[1] || a.headline));
 }
-function AdvRow({ a, onOpen }: { a: Advisory; onOpen: (a: Advisory) => void }) {
+function AdvRow({ a, onOpen, first }: { a: Advisory; onOpen: (a: Advisory) => void; first?: boolean }) {
   const isNew = a.status === "baru" || a.status === "eskalasi";
   return (
     <li id={"pa-" + a.id} data-testid="proactive-advisory">
-      <button onClick={() => onOpen(a)} className="motion press group block w-full rounded-[14px] bg-surface px-4 py-3.5 text-left ring-1 ring-inset ring-line hover:bg-raised/50 hover:ring-ink/15 lg:px-5" data-testid="advisory-preview">
+      <button onClick={() => onOpen(a)} className="motion press group block w-full rounded-[14px] bg-surface px-4 py-3.5 text-left ring-1 ring-inset ring-line hover:bg-raised/50 hover:ring-ink/15 lg:px-5" data-testid="advisory-preview" data-tour={first ? "alerts-advisory" : undefined}>
         <span className="flex items-start justify-between gap-3">
           <span className="min-w-0 truncate text-[17px] font-semibold leading-snug tracking-[-0.015em]">{a.region_name}{a.province && <span className="font-normal text-muted max-sm:hidden">, {a.province}</span>}</span>
           <span className={"inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium tabular-nums " + SEV_PILL[a.severity]} data-testid="score-pill"><span aria-hidden className={"size-1.5 rounded-full " + SEV_DOT[a.severity]} />{a.confidence_score}/100 · {sevLabel(a.severity)}</span>
@@ -218,7 +218,7 @@ export function ProactivePanel({ onShow }: { onShow?: (a: Advisory) => void }) {
   const close = useCallback(() => { setOpenId(null); if (location.hash.startsWith("#pa-")) history.replaceState(null, "", location.pathname + location.search); }, []);
   const sel = feed?.advisories.find((x) => x.id === openId) || null;
   return (
-    <Sec label="Deteksi proaktif AI" id="proactive" aside={feed ? feed.advisories.length + " peringatan dini aktif" : undefined}>
+    <Sec label="Deteksi proaktif AI" id="proactive" tour="alerts-proactive" aside={feed ? feed.advisories.length + " peringatan dini aktif" : undefined}>
       <p className="mt-2.5 max-w-[62ch] text-[15px] leading-relaxed text-muted">AI membaca satelit, hujan, debit sungai, gempa, dan laporan lapangan sebelum kejadian, mengecek silang antarsumber, lalu memberi tahu Anda. Setiap angka menyebut sumber dan waktunya.</p>
       {err && !feed ? <p className="mt-3 text-[14px] text-muted">{err} <button onClick={refreshProactive} className="h-11 font-medium text-ink underline underline-offset-4">Coba lagi</button></p>
         : !feed ? <div className="mt-3 space-y-2"><div className="skel h-5 w-64" /><div className="skel h-16" /><div className="skel h-20" /></div>
@@ -226,7 +226,7 @@ export function ProactivePanel({ onShow }: { onShow?: (a: Advisory) => void }) {
           <div className="mt-3"><Heartbeat feed={feed} /></div>
           <div className="mt-3"><NotifyControl /></div>
           {feed.advisories.length === 0 ? <p className="mt-3 text-[14px] text-muted">Tidak ada sinyal dini di atas ambang pada pemindaian terakhir.</p>
-            : <ul className="mt-4 space-y-2.5">{feed.advisories.slice(0, 12).map((a) => <AdvRow key={a.id} a={a} onOpen={(x) => setOpenId(x.id)} />)}</ul>}
+            : <ul className="mt-4 space-y-2.5">{feed.advisories.slice(0, 12).map((a, i) => <AdvRow key={a.id} a={a} first={i === 0} onOpen={(x) => setOpenId(x.id)} />)}</ul>}
           <AdvisoryDetail a={sel} onClose={close} onShow={onShow} />
           <p className="mt-3 text-[12px] leading-relaxed text-subtle">{feed.method.replace(/\s*\(Durable Object alarm\)/, "")} Bukan pengganti peringatan resmi BMKG/BNPB/BPBD.</p>
         </>}
@@ -240,7 +240,7 @@ export function ProactiveChip() {
   const { feed, unread } = useProactive();
   if (!feed) return null; const top = feed.advisories[0];
   return (
-    <Link href={top ? "/alerts#pa-" + top.id : "/alerts#proactive"} data-testid="proactive-chip" className="float pointer-events-auto flex min-h-11 max-w-full items-center gap-2 rounded-lg bg-surface px-3 py-1.5 text-[12px] text-ink">
+    <Link href={top ? "/alerts#pa-" + top.id : "/alerts#proactive"} data-testid="proactive-chip" data-tour="map-ai-chip" className="float pointer-events-auto flex min-h-11 max-w-full items-center gap-2 rounded-lg bg-surface px-3 py-1.5 text-[12px] text-ink">
       <span className="relative flex size-2 shrink-0"><span className="absolute inline-flex size-full animate-ping rounded-full bg-ok opacity-60" /><span className="relative inline-flex size-2 rounded-full bg-ok" /></span>
       <span className="whitespace-nowrap" data-testid="proactive-chip-text"><span className="font-medium max-lg:sr-only">AI proaktif · </span>{top ? <><span className={"font-medium " + SEV_TXT[top.severity]}>{top.severity_label}</span> · {shortRegion(top.region_name)}{feed.advisories.length > 1 ? " +" + (feed.advisories.length - 1) : ""}</> : "tidak ada sinyal"}<span className="font-mono text-muted max-[399px]:hidden"> · {wib(feed.engine.last_run_at, false).replace(" WIB", "")}</span></span>
       {unread > 0 && <span className="ml-auto shrink-0 rounded-full bg-accent px-1.5 font-mono text-[10px] text-accent-ink">{unread}</span>}

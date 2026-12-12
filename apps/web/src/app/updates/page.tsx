@@ -9,7 +9,8 @@ interface Status { last_run_at: string | null; next_run_at: string | null; alarm
 interface Living { heartbeat_at: string; sources: { key: string; label: string; state: string; last_sync: string | null }[]; latest_sentinel_scene: { id: string; acquired_at: string; platform: string | null } | null }
 interface Health { status: string; checks: { name: string; ok: boolean }[] }
 
-const VERSION = "v3.4";
+const VERSION = "v3.5";
+const V35_AT = process.env.NEXT_PUBLIC_V35_AT || "2026-12-12T11:40:00+07:00";
 const V34_AT = process.env.NEXT_PUBLIC_V34_AT || "2026-12-12T11:00:00+07:00";
 const V33_AT = process.env.NEXT_PUBLIC_V33_AT || "2026-12-12T10:45:00+07:00";
 const V32_AT = process.env.NEXT_PUBLIC_V32_AT || "2026-12-12T09:54:23+07:00";
@@ -19,7 +20,19 @@ type Tag = "AI Proaktif" | "Peta & Satelit" | "UX" | "Keamanan & Role" | "Data L
 const TAG_TONE: Record<Tag, string> = { "AI Proaktif": "text-accent", "Peta & Satelit": "text-info", UX: "text-ink", "Keamanan & Role": "text-alert-ink", "Data Live": "text-ok-ink" };
 interface Release { v: string; title: string; at: string; commit: string | null; tags: Tag[]; summary: string; changes: string[]; verified: string[] }
 const RELEASES: Release[] = [
-  { v: "v3.4", title: "Integrasi pengembang SNISHOP.COM, halaman Tentang bilingual ID/EN & mode Butuh Bantuan darurat", at: V34_AT, commit: null, tags: ["UX", "Keamanan & Role", "Data Live"],
+  { v: "v3.5", title: "Panduan interaktif langkah demi langkah di setiap halaman & API integrasi sistem", at: V35_AT, commit: null, tags: ["UX", "Data Live"],
+    summary: "Pengguna baru kini dipandu langsung di layar: setiap langkah menyorot tombol yang sebenarnya dan menjelaskan apa yang terjadi saat diklik. Sistem lain seperti dashboard BPBD, aplikasi GIS, atau SNISHOP ERP juga bisa langsung mengambil data MitiGaze lewat API publik.",
+    changes: [
+      "Panduan interaktif otomatis muncul sekali saat pertama membuka Peta, dengan sorotan elemen asli, kartu penjelasan, Kembali / Lanjut / Lewati, dan tombol Esc. Setelah dilewati atau selesai, panduan tidak muncul lagi dengan sendirinya.",
+      "Cakupan 18 langkah: Peta (5), Peringatan (3), Lapor & Bantuan (4), Profil & Peran (3), Ruang operasi (3), bisa berlanjut antarhalaman dengan Lanjut ke halaman berikutnya.",
+      "Tombol ? Panduan di header desktop dan seluler (termasuk di peta seluler), tombol Mulai panduan interaktif di lembar Tentang dan di Profil.",
+      "Di HP, kartu panduan menempel di atas atau bawah layar agar tidak terpotong dan tidak menutupi elemen yang disorot.",
+      "API integrasi publik (CORS terbuka, hanya baca): /api/v3/export/geojson (GeoJSON RFC 7946 berisi laporan warga terverifikasi, peringatan dini AI, dan area risiko aktif), /api/v3/proactive/advisories, /api/v2/risk?lat=&lon=, dan /health/deep.",
+      "Kartu API & Integrasi Sistem di halaman Tentang berisi endpoint siap pakai.",
+      "Pemeriksaan konektivitas AI Gateway tanpa kredensial (/api/v1/ai/probe). Selama gateway belum tersambung, analisis tetap berjalan dengan mode resilien berbasis aturan.",
+    ],
+    verified: ["QA live v3.5: panduan otomatis di 360 px dan 1280 px, Lewati tersimpan setelah muat ulang, panduan di 5 halaman tanpa terpotong, GeoJSON valid, 0 overflow horizontal."] },
+  { v: "v3.4", title: "Integrasi pengembang SNISHOP.COM, halaman Tentang bilingual ID/EN & mode Butuh Bantuan darurat", at: V34_AT, commit: "f529085", tags: ["UX", "Keamanan & Role", "Data Live"],
     summary: "MitiGaze kini menampilkan identitas resmi pengembangnya, PT SNISHOP Network Indonesia (snishop.com), dalam halaman Tentang dua bahasa. Warga juga bisa meminta bantuan darurat langsung dari Lapor, dan permintaan itu naik ke atas antrean petugas.",
     changes: [
       "Tombol ⓘ di header (dan logo di peta seluler) membuka lembar Tentang MitiGaze: laci bawah di HP, modal di desktop. Lembar ini tidak pernah muncul sendiri menutupi peta.",

@@ -8,6 +8,7 @@ import { listQueued } from "@/lib/offlineQueue";
 import { ConfirmDialog, Toggle } from "@/components/ui";
 import { PageHead, Sec, ago, ROLE_LABEL, btnPri, btnSec, field } from "@/lib/v3";
 import { DevCredit } from "@/components/About";
+import { startTour } from "@/components/OnboardingTour";
 
 const ROLES: { r: Exclude<Role, "public">; can: string; staff?: boolean }[] = [
   { r: "citizen", can: "Kirim laporan, simpan lokasi, langganan peringatan" }, { r: "volunteer", can: "Konfirmasi laporan di lapangan" },
@@ -38,7 +39,7 @@ export default function SayaPage() {
         aside={signedIn ? <button onClick={logout} className={btnSec}>Keluar</button> : undefined} />
       <div className="mt-6 grid gap-10 lg:grid-cols-2">
         <div className="space-y-8">
-          <Sec label="Masuk sebagai peran" id="role-switcher" aside="sesi uji 7 hari">
+          <Sec label="Masuk sebagai peran" id="role-switcher" tour="saya-roles" aside="sesi uji 7 hari">
             <ul className="mt-1 divide-y divide-line">{ROLES.map((x) => (
               <li key={x.r}><button onClick={() => login(x.r)} aria-pressed={role === x.r} data-role={x.r} className="flex min-h-14 w-full items-center justify-between gap-3 py-2 text-left hover:bg-raised/60">
                 <span className="min-w-0"><span className="block text-[15px] font-medium">{ROLE_LABEL[x.r]}{x.staff && <span className="ml-2 font-mono text-[11px] text-subtle">KODE</span>}</span><span className="block text-[12px] text-muted">{x.can}</span></span>
@@ -51,8 +52,14 @@ export default function SayaPage() {
             )}
             {RANK[role] >= RANK.volunteer && <p className="mt-2 text-[13px]"><Link href="/official" className="font-medium text-accent underline underline-offset-4">Buka ruang operasi</Link></p>}
           </Sec>
+          {!signedIn && (
+            <Sec label="Lokasi dipantau" id="saved-locations" tour="saya-locations" aside="0/5">
+              <p className="mt-3 text-[14px] text-muted">Masuk sebagai Warga untuk menyimpan hingga 5 wilayah pantauan dan menerima peringatan untuk area itu.</p>
+              <button onClick={() => login("citizen")} className={btnSec + " mt-3"}>Masuk sebagai Warga</button>
+            </Sec>
+          )}
           {signedIn && (
-            <Sec label="Lokasi dipantau" aside={locs.length + "/5"}>
+            <Sec label="Lokasi dipantau" id="saved-locations" tour="saya-locations" aside={locs.length + "/5"}>
               {locs.length === 0 ? <p className="mt-3 text-[14px] text-muted">Belum ada lokasi. Cari kelurahan untuk mulai menerima peringatan.</p> : (
                 <ul className="mt-1 divide-y divide-line">{locs.map((l) => <li key={l.id} className="flex items-center justify-between gap-2 py-2"><span className="min-w-0"><span className="block text-[14px] font-medium">{l.label || l.kelurahan}{l.is_primary && <span className="ml-2 text-[12px] font-normal text-subtle">utama</span>}</span><span className="block text-[12px] text-muted">{l.kotkab} · radius {(l.radius_m / 1000).toFixed(1)} km</span></span>
                   <button aria-label="Hapus lokasi" onClick={async () => { await api("/api/v1/locations/" + l.id, { method: "DELETE" }); loadLocs(); }} className="motion inline-flex size-11 items-center justify-center rounded-md hover:bg-raised"><Trash2 className="size-4" strokeWidth={1.75} /></button></li>)}</ul>
@@ -78,8 +85,9 @@ export default function SayaPage() {
             </div>
             <div className="mt-2" data-testid="lowdata"><Toggle checked={low} onChange={(v) => { setLow(v); localStorage.setItem("mg:lowdata", v ? "1" : "0"); }} label="Hemat data" sub="Radar dan citra dimuat saat dibuka saja." /></div>
           </Sec>
-          <Sec label="Tentang aplikasi" id="about">
-            <Link href="/updates" data-testid="updates-link" className="mt-1 flex min-h-14 items-center justify-between gap-3 py-2 hover:bg-raised/60"><span className="min-w-0"><span className="block text-[15px] font-medium">Pembaruan</span><span className="block text-[12px] text-muted">Versi live v3.4 · riwayat rilis</span></span><span className="shrink-0 font-mono text-[12px] text-accent">v3.4 →</span></Link>
+          <Sec label="Panduan & tentang aplikasi" id="about" tour="saya-guide">
+            <button onClick={() => startTour("/")} data-testid="saya-tour" className="mt-1 flex min-h-14 w-full items-center justify-between gap-3 py-2 text-left hover:bg-raised/60"><span className="min-w-0"><span className="block text-[15px] font-medium">Mulai panduan interaktif</span><span className="block text-[12px] text-muted">Langkah demi langkah di Peta, Peringatan, Lapor, Profil, Ruang operasi</span></span><span className="shrink-0 text-[12px] text-accent">Mulai →</span></button>
+            <Link href="/updates" data-testid="updates-link" className="flex min-h-14 items-center justify-between gap-3 border-t border-line py-2 hover:bg-raised/60"><span className="min-w-0"><span className="block text-[15px] font-medium">Pembaruan</span><span className="block text-[12px] text-muted">Versi live v3.5 · riwayat rilis</span></span><span className="shrink-0 font-mono text-[12px] text-accent">v3.5 →</span></Link>
             <Link href="/tentang" data-testid="tentang-link" className="flex min-h-14 items-center justify-between gap-3 border-t border-line py-2 hover:bg-raised/60"><span className="min-w-0"><span className="block text-[15px] font-medium">Tentang MitiGaze</span><span className="block text-[12px] text-muted">Misi, pengembang, cara melapor, sumber data · ID / EN</span></span><span className="shrink-0 text-[12px] text-muted">→</span></Link>
           </Sec>
           <Sec label="Privasi">
