@@ -9,7 +9,8 @@ interface Status { last_run_at: string | null; next_run_at: string | null; alarm
 interface Living { heartbeat_at: string; sources: { key: string; label: string; state: string; last_sync: string | null }[]; latest_sentinel_scene: { id: string; acquired_at: string; platform: string | null } | null }
 interface Health { status: string; checks: { name: string; ok: boolean }[] }
 
-const VERSION = "v3.6";
+const VERSION = "v3.7";
+const V37_AT = process.env.NEXT_PUBLIC_V37_AT || "2026-12-12T11:05:00+07:00";
 const V36_AT = process.env.NEXT_PUBLIC_V36_AT || "2026-12-12T11:10:00+07:00";
 const V35_AT = process.env.NEXT_PUBLIC_V35_AT || "2026-12-12T10:46:23+07:00";
 const V34_AT = process.env.NEXT_PUBLIC_V34_AT || "2026-12-12T11:00:00+07:00";
@@ -21,6 +22,15 @@ type Tag = "AI Proaktif" | "Peta & Satelit" | "UX" | "Keamanan & Role" | "Data L
 const TAG_TONE: Record<Tag, string> = { "AI Proaktif": "text-accent", "Peta & Satelit": "text-info", UX: "text-ink", "Keamanan & Role": "text-alert-ink", "Data Live": "text-ok-ink" };
 interface Release { v: string; title: string; at: string; commit: string | null; tags: Tag[]; summary: string; changes: string[]; verified: string[] }
 const RELEASES: Release[] = [
+  { v: "v3.7", title: "Masuk dengan Akun SNISHOP.COM (SSO satelit app.snishop.com, PKCE S256)", at: V37_AT, commit: null, tags: ["Keamanan & Role"],
+    summary: "Tombol Masuk dengan Akun SNISHOP.COM kini tersambung langsung ke SSO satelit resmi app.snishop.com. Satu akun SNISHOP dipakai untuk MitiGaze; kode login ditukar server-ke-server dengan PKCE S256 sehingga tidak ada kata sandi maupun secret yang menyentuh browser.",
+    changes: [
+      "Alur authorize app.snishop.com/sso_satellite dengan state acak 32 karakter dan code_verifier 64 karakter yang hanya disimpan di sessionStorage tab ini, code_challenge SHA-256 (S256).",
+      "Halaman /auth/snishop/callback: memeriksa state, menukar kode lewat API MitiGaze, lalu mengarahkan Petugas/Admin/Owner ke Ruang operasi dan Warga/Relawan ke Profil. Login dibatalkan, state tidak cocok, atau kode kedaluwarsa tampil sebagai pesan jelas dengan tombol kembali ke halaman Masuk.",
+      "API POST /api/v3/auth/snishop/exchange: validasi kode 64-hex, daftar redirect_uri yang diizinkan, verifier 43–128 karakter, batas 15 percobaan/menit per IP, pemetaan peran SNISHOP ke peran MitiGaze, akun tersimpan sebagai provider snishop_sso, sesi MitiGaze 7 hari ditandatangani server.",
+      "Tombol aktif otomatis: /api/v3/auth/sso-status melaporkan snishop_sso.enabled begitu secret SSO dipasang di server, tanpa perlu membangun ulang situs. Sebelum itu tombol menampilkan status menunggu aktivasi.",
+    ],
+    verified: ["Terverifikasi live v3.7: sso-status melaporkan snishop_sso aktif; endpoint exchange menolak kode, redirect_uri, dan verifier tidak valid (400) serta kode palsu ditolak app.snishop.com sebagai invalid_grant (secret SSO diterima); authorize app.snishop.com/sso_satellite merespons 302 ke login SNISHOP; /login, /saya, dan /auth/snishop/callback di 360 px dan 1280 px tanpa error konsol, pelanggaran CSP, maupun overflow."] },
   { v: "v3.6", title: "AI Gateway SNISHOP aktif, login Google & SNISHOP.COM, keamanan standar SNIJaga", at: V36_AT, commit: null, tags: ["Keamanan & Role", "AI Proaktif"],
     summary: "Analisis AI MitiGaze kini berjalan lewat AI Gateway internal SNISHOP (app.snishop.com) dengan kunci lisensi yang tersimpan aman di server. Halaman Masuk baru menyatukan Google, Akun SNISHOP.COM, Warga tanpa akun, dan akses Petugas. Seluruh situs dan API memakai header keamanan standar SNIJaga dan sudah siap diverifikasi kepemilikannya oleh SNIJaga.",
     changes: [

@@ -5,8 +5,9 @@ import { Loader2, ShieldCheck, UserRound, Building2, ArrowRight } from "lucide-r
 import { useApp } from "@/lib/store";
 import type { Role } from "@/lib/api";
 import { j, ROLE_LABEL, field, btnPri, btnSec } from "@/lib/v3";
+import { startSnishopSso, type SnishopSso } from "@/lib/sso";
 
-interface SsoStatus { methods: { google: { active: boolean; client_id: string | null; note: string }; snishop_sso: { active: boolean; url: string | null; note: string }; staff_code: { active: boolean; note: string }; guest: { active: boolean } } }
+interface SsoStatus { snishop_sso?: SnishopSso; methods: { google: { active: boolean; client_id: string | null; note: string }; snishop_sso: { active: boolean; url: string | null; note: string }; staff_code: { active: boolean; note: string }; guest: { active: boolean } } }
 type GsiWin = Window & { google?: { accounts: { id: { initialize: (o: Record<string, unknown>) => void; renderButton: (el: HTMLElement, o: Record<string, unknown>) => void } } } };
 
 export const ROLE_ACCESS: { k: string; role: string; sees: string }[] = [
@@ -17,7 +18,6 @@ export const ROLE_ACCESS: { k: string; role: string; sees: string }[] = [
 ];
 
 const ENV_GID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
-const ENV_SSO = process.env.NEXT_PUBLIC_SNISHOP_SSO_URL || "";
 
 function GoogleButton({ clientId, onToken }: { clientId: string; onToken: (cred: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -42,13 +42,13 @@ export function LoginPanel({ compact = false }: { compact?: boolean }) {
   const [busy, setBusy] = useState<string | null>(null); const [staffRole, setStaffRole] = useState<"official" | "admin">("official"); const [code, setCode] = useState("");
   useEffect(() => { j<SsoStatus>("/api/v3/auth/sso-status").then(setSt).catch(() => setStErr(true)); }, []);
   const gid = ENV_GID || st?.methods.google.client_id || "";
-  const sso = ENV_SSO || st?.methods.snishop_sso.url || "";
+  const ssoOn = st?.snishop_sso?.enabled === true;
   const onGoogle = async (credential: string) => {
     setBusy("google");
     try { const r = await j<{ access_token: string; role: Role; display_name: string }>("/api/v3/auth/google", { method: "POST", json: { credential } }); await applyToken(r.access_token, r.role); toast("Masuk sebagai " + r.display_name + " · " + ROLE_LABEL[r.role]); }
     catch (e) { toast(e instanceof Error ? e.message : "Gagal masuk dengan Google", "error"); } finally { setBusy(null); }
   };
-  const ssoHref = sso ? sso + (sso.includes("?") ? "&" : "?") + "client=mitigaze&return_to=" + encodeURIComponent(typeof window !== "undefined" ? window.location.origin + "/login/" : "https://mitigaze.pages.dev/login/") : "";
+  const onSnishop = async () => { setBusy("snishop"); try { await startSnishopSso(st?.snishop_sso); } catch { setBusy(null); toast("Tidak dapat memulai login SNISHOP.COM.", "error"); } };
   const guest = async () => { setBusy("guest"); try { await demoLogin("citizen"); toast("Masuk sebagai Warga tanpa akun."); } catch (e) { toast(e instanceof Error ? e.message : "Gagal", "error"); } finally { setBusy(null); } };
   const staff = async () => { if (!code) return; setBusy("staff"); try { await demoLogin(staffRole, code); toast("Masuk sebagai " + ROLE_LABEL[staffRole] + "."); setCode(""); } catch (e) { toast(e instanceof Error ? e.message : "Kode akses salah", "error"); } finally { setBusy(null); } };
   const row = "flex min-h-14 items-center gap-3 border-t border-line py-3";
@@ -69,8 +69,8 @@ export function LoginPanel({ compact = false }: { compact?: boolean }) {
       </div>
       <div className={row} data-testid="login-snishop">
         <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-md bg-ink text-surface"><Building2 className="size-4" strokeWidth={1.75} /></span>
-        <span className="min-w-0 flex-1"><span className="block text-[15px] font-medium">Masuk dengan Akun SNISHOP.COM</span>{note(sso ? "Satu akun untuk ekosistem SNISHOP · data tersimpan terpusat" : "Menunggu aktivasi SSO satelit app.snishop.com")}</span>
-        {sso ? <a href={ssoHref} className={btnSec + " shrink-0"}>Masuk</a> : <span className="shrink-0 rounded-full px-2 py-0.5 font-mono text-[11px] text-subtle ring-1 ring-inset ring-line">segera</span>}
+        <span className="min-w-0 flex-1"><span className="block text-[15px] font-medium">Masuk dengan Akun SNISHOP.COM</span>{note(ssoOn ? "Satu akun untuk ekosistem SNISHOP · data tersimpan terpusat · PKCE S256" : st ? "Menunggu aktivasi secret SSO · tombol aktif otomatis" : stErr ? "Status login tidak dapat dimuat" : "Memeriksa status…")}</span>
+        {ssoOn ? <button onClick={onSnishop} disabled={busy === "snishop"} data-testid="snishop-sso-btn" aria-label="Masuk dengan Akun SNISHOP.COM" className={btnSec + " shrink-0"}>{busy === "snishop" ? <Loader2 className="size-4 animate-spin" /> : "Masuk"}</button> : <span data-testid="snishop-sso-pending" className="shrink-0 rounded-full px-2 py-0.5 font-mono text-[11px] text-subtle ring-1 ring-inset ring-line">menunggu</span>}
       </div>
       <div className={row} data-testid="login-guest">
         <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-md ring-1 ring-inset ring-line"><UserRound className="size-4" strokeWidth={1.75} /></span>

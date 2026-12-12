@@ -1,7 +1,7 @@
 // MitiGaze edge core: geo, BMKG, CDSE STAC, SAR flood generator, risk engine (plan 21), Agentic AI layer (54-56), living system (58).
 import KEL from "./kelurahan.json";
 
-export interface Env { DB: any; STORE: DurableObjectNamespace; JWT_SECRET?: string; LLM_ENABLED?: string; LLM_API_URL?: string; LLM_API_KEY?: string; LLM_MODEL?: string; SNISHOP_AI_KEY?: string; GOOGLE_CLIENT_ID?: string; ADMIN_EMAILS?: string; SNIJAGA_VERIFY_TOKEN?: string; SNISHOP_SSO_URL?: string; STAFF_CODE?: string; DEMO_MODE?: string; CORS_ORIGINS?: string; VAPID_PUBLIC_KEY?: string }
+export interface Env { DB: any; STORE: DurableObjectNamespace; JWT_SECRET?: string; LLM_ENABLED?: string; LLM_API_URL?: string; LLM_API_KEY?: string; LLM_MODEL?: string; SNISHOP_AI_KEY?: string; GOOGLE_CLIENT_ID?: string; ADMIN_EMAILS?: string; SNIJAGA_VERIFY_TOKEN?: string; SNISHOP_SSO_URL?: string; SNISHOP_SSO_SECRET?: string; STAFF_CODE?: string; DEMO_MODE?: string; CORS_ORIGINS?: string; VAPID_PUBLIC_KEY?: string }
 export type Kel = { adm4: string; kelurahan: string; kecamatan: string; kotkab: string; provinsi: string; lat: number; lon: number };
 export const KELS = KEL as Kel[];
 export const KMAP = new Map(KELS.map((k) => [k.adm4, k]));

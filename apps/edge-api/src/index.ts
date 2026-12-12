@@ -450,13 +450,65 @@ async function migrateUsers(env: Env) {
 }
 const adminEmails = (env: Env) => String(env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 const authRate = new Map<string, { n: number; at: number }>();
+const SSO_AUTHORIZE = "https://app.snishop.com/sso_satellite", SSO_EXCHANGE = "https://app.snishop.com/api/sso/exchange/", SSO_CALLBACK = "/auth/snishop/callback";
+const SSO_REDIRECTS = new Set(["https://mitigaze.pages.dev/auth/snishop/callback", "https://mitigaze.snishop.com/auth/snishop/callback", "http://localhost:3000/auth/snishop/callback"]);
 on("GET", "/api/v3/auth/sso-status", async ({ env }) => {
-  const gid = String(env.GOOGLE_CLIENT_ID || "").trim(), sso = String(env.SNISHOP_SSO_URL || "").trim();
-  return { methods: {
+  const gid = String(env.GOOGLE_CLIENT_ID || "").trim(), ssoOn = !!String(env.SNISHOP_SSO_SECRET || "").trim();
+  return {
+    snishop_sso: { enabled: ssoOn, authorize_url: SSO_AUTHORIZE, app: "mitigaze", callback_path: SSO_CALLBACK, pkce: "S256" },
+    methods: {
     google: { active: !!gid, client_id: gid || null, note: gid ? "Google Identity Services" : "Menunggu GOOGLE_CLIENT_ID" },
-    snishop_sso: { active: !!sso, url: sso || null, provider: "app.snishop.com", note: sso ? "SSO satelit SNISHOP.COM" : "Menunggu aktivasi SSO satelit app.snishop.com" },
+    snishop_sso: { active: ssoOn, url: SSO_AUTHORIZE, provider: "app.snishop.com", note: ssoOn ? "SSO satelit SNISHOP.COM (PKCE S256)" : "Menunggu aktivasi secret SSO" },
     staff_code: { active: !!env.STAFF_CODE, note: "Kode akses petugas / admin" },
     guest: { active: true, note: "Warga tanpa akun" } }, session: { type: "HS256", ttl_days: 7 }, time: now() };
+});
+const ssoErr = (status: number, error: string, detail: string) => new Response(JSON.stringify({ ok: false, error, detail, message: detail }), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...(status === 429 ? { "Retry-After": "60" } : {}) } });
+const ssoRate = new Map<string, { n: number; at: number }>();
+on("POST", "/api/v3/auth/snishop/exchange", async ({ env, req, body }) => {
+  const ip = req.headers.get("cf-connecting-ip") || "x"; const t = Date.now(); const rl = ssoRate.get(ip);
+  if (rl && t - rl.at < 60_000 && rl.n >= 15) return ssoErr(429, "rate_limited", "Terlalu banyak percobaan. Tunggu sebentar.");
+  ssoRate.set(ip, rl && t - rl.at < 60_000 ? { n: rl.n + 1, at: rl.at } : { n: 1, at: t });
+  if (ssoRate.size > 5000) ssoRate.clear();
+  let b: any; try { b = await body(); } catch { b = null; }
+  if (!b || typeof b !== "object") return ssoErr(400, "invalid_request", "Permintaan tidak valid.");
+  const code = String(b.code || ""), redirect_uri = String(b.redirect_uri || ""), code_verifier = String(b.code_verifier || "");
+  if (!/^[0-9a-f]{64}$/i.test(code)) return ssoErr(400, "invalid_request", "Kode login tidak valid.");
+  if (!SSO_REDIRECTS.has(redirect_uri)) return ssoErr(400, "invalid_request", "Alamat kembali (redirect_uri) tidak diizinkan.");
+  if (!/^[A-Za-z0-9._~-]{43,128}$/.test(code_verifier)) return ssoErr(400, "invalid_request", "Verifier PKCE tidak valid.");
+  const secret = String(env.SNISHOP_SSO_SECRET || "").trim();
+  if (!secret) return ssoErr(503, "sso_not_configured", "Login SNISHOP.COM menunggu aktivasi secret SSO.");
+  let up: Response, data: any;
+  try {
+    up = await fetch(SSO_EXCHANGE, { method: "POST", headers: { Authorization: "Bearer " + secret, "X-Sso-Secret": secret, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ app: "mitigaze", code, redirect_uri, code_verifier }), signal: AbortSignal.timeout(10_000) });
+    data = await up.json().catch(() => null);
+  } catch { return ssoErr(502, "sso_unreachable", "Server SNISHOP.COM tidak dapat dihubungi. Coba lagi sebentar lagi."); }
+  if (!up.ok || !data?.ok || !data.user) {
+    const e = String(data?.error || "");
+    if (e === "invalid_client" || up.status === 401) return ssoErr(502, "sso_client_rejected", "Konfigurasi SSO MitiGaze ditolak SNISHOP.COM. Hubungi admin.");
+    if (e === "not_configured") return ssoErr(503, "sso_not_configured", "SSO SNISHOP.COM belum aktif di app.snishop.com.");
+    if (up.status === 400 || e === "invalid_grant") return ssoErr(400, e === "invalid_request" ? "invalid_request" : "invalid_grant", "Kode login kedaluwarsa atau sudah dipakai. Silakan masuk lagi.");
+    if (up.status === 429) return ssoErr(429, "rate_limited", "Terlalu banyak percobaan. Tunggu sebentar.");
+    if (up.status === 503) return ssoErr(503, "sso_not_configured", "SSO SNISHOP.COM belum aktif di app.snishop.com.");
+    return ssoErr(502, "sso_upstream_error", "SNISHOP.COM mengembalikan respons tidak terduga. Coba lagi.");
+  }
+  if (data.app && data.app !== "mitigaze") return ssoErr(502, "sso_app_mismatch", "Respons SSO bukan untuk MitiGaze.");
+  const su = data.user, sub = String(su.id ?? "").slice(0, 64);
+  if (!sub) return ssoErr(502, "sso_upstream_error", "Profil SNISHOP.COM tidak lengkap.");
+  await migrateUsers(env);
+  const email = /^[^@s]+@[^@s]+.[^@s]+$/.test(String(su.email || "")) ? String(su.email).toLowerCase().slice(0, 200) : null;
+  const name = String(su.username || (email ? email.split("@")[0] : "Pengguna SNISHOP")).replace(/<[^>]*>/g, "").slice(0, 80);
+  const sr = String(su.role || "").toLowerCase();
+  let role = sr === "owner" ? "owner" : sr === "admin" ? "admin" : ["petugas", "staff", "official"].includes(sr) ? "official" : "citizen";
+  if (email && role === "citizen" && adminEmails(env).includes(email)) role = "admin";
+  let u = await one(env, "SELECT id, role FROM users WHERE (provider='snishop_sso' AND provider_sub=?)" + (email ? " OR email=?" : "") + " ORDER BY CASE WHEN provider='snishop_sso' THEN 0 ELSE 1 END LIMIT 1", ...(email ? [sub, email] : [sub]));
+  if (u && role === "citizen" && u.role === "volunteer") role = "volunteer";
+  if (!u) { u = { id: uid() }; await run(env, "INSERT INTO users(id, role, display_name, email_hash, created_at, email, name, picture, provider, provider_sub, last_login_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", u.id, role, name, email ? await sha(email) : null, now(), email, name, null, "snishop_sso", sub, now()); }
+  else await run(env, "UPDATE users SET role=?, display_name=?, name=?, email=COALESCE(?, email), provider='snishop_sso', provider_sub=?, last_login_at=? WHERE id=?", role, name, name, email, sub, now(), u.id);
+  await audit3(env, { user_id: u.id, role }, "auth.login.snishop_sso", role, { snishop_role: sr || null, email_domain: email ? email.split("@")[1] : null });
+  const access_token = await sign(env, { sub: u.id, role, amr: "snishop_sso" });
+  return { ok: true, access_token, token_type: "bearer", expires_in: 7 * 86400, role, role_label: ROLE_LABEL[role], display_name: name, email, provider: "snishop_sso",
+    user: { id: u.id, display_name: name, email, role, role_label: ROLE_LABEL[role], provider: "snishop_sso", snishop_user_id: sub } };
 });
 on("POST", "/api/v3/auth/google", async ({ env, req, body }) => {
   const gid = String(env.GOOGLE_CLIENT_ID || "").trim();
