@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { RefreshCw, Loader2, Satellite } from "lucide-react";
+import { RefreshCw, Loader2, Satellite, ChevronDown, Camera } from "lucide-react";
+import { PhotoBadge, PhotoForensics, useReportPhoto } from "@/lib/photo";
 import { useApp, RANK } from "@/lib/store";
 import { Publish } from "@/components/PublishAlert";
 import { ProactiveRunLog } from "@/lib/proactive";
@@ -12,7 +13,7 @@ interface Health { status: string; checks: { name: string; ok: boolean; latency_
 interface Audit { id: string; role: string; role_label: string; action: string; target: string; details: Record<string, unknown> | null; created_at: string; display_name: string | null }
 interface Overview { users: Record<string, number>; reports: Record<string, number>; audit_total: number; audit_24h: number; ai: { mode: string; label: string } }
 const CHECK: Record<string, string> = { d1: "Data store", geofence: "Geofence", bmkg: "BMKG gempa", cdse_stac: "Copernicus STAC", ai_layer: "AI layer", open_meteo: "Open-Meteo", glofas: "GloFAS", petabencana: "PetaBencana" };
-const ACT: Record<string, string> = { "auth.login": "masuk", "report.create": "kirim laporan", "report.crosscheck": "cek satelit", "report.confirm": "konfirmasi lapangan", "report.verify": "verifikasi", "report.flag": "tandai", "report.reject": "tolak", "report.resolve": "selesaikan", "alert.publish": "publikasi alert" };
+const ACT: Record<string, string> = { "auth.login": "masuk", "report.create": "kirim laporan", "report.crosscheck": "cek satelit", "report.confirm": "konfirmasi lapangan", "report.verify": "verifikasi", "report.flag": "tandai", "report.reject": "tolak", "report.resolve": "selesaikan", "photo.flagged_synthetic": "foto ditandai AI/edit", "photo.needs_review": "foto perlu tinjauan", "alert.publish": "publikasi alert" };
 const ST_TONE: Record<string, string> = { pending: "text-warn-ink", field_confirmed: "text-accent", verified: "text-ok-ink", flagged: "text-alert-ink", rejected: "text-danger", resolved: "text-muted" };
 
 export default function OfficialPage() {
@@ -47,7 +48,7 @@ function Ops({ role, name }: { role: string; name: string | null }) {
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pb-8 pt-4 lg:px-8 lg:pt-8">
       <PageHead kicker={"Ruang operasi · " + ROLE_LABEL[role]} title="Ruang operasi" sub={(name || ROLE_LABEL[role]) + ". Laporan warga, area aktif, kesehatan sumber data, dan jejak audit dalam satu layar."}
-        aside={<div className="flex items-center gap-2"><Link href="/updates" className="h-11 px-2 text-[13px] leading-[44px] text-muted underline underline-offset-4">Pembaruan v3.2</Link><button onClick={loadAll} className={btnSec} aria-label="Muat ulang"><RefreshCw className="size-4" />Muat ulang</button></div>} />
+        aside={<div className="flex items-center gap-2"><Link href="/updates" className="h-11 px-2 text-[13px] leading-[44px] text-muted underline underline-offset-4">Pembaruan v3.3</Link><button onClick={loadAll} className={btnSec} aria-label="Muat ulang"><RefreshCw className="size-4" />Muat ulang</button></div>} />
       <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-b border-line pb-5 sm:grid-cols-4 lg:grid-cols-6" data-testid="stats">
         <Tile k="Area Waspada+" v={hz ? hz.active.length : null} />
         <Tile k="Laporan terbuka" v={reps ? open : null} />
@@ -73,7 +74,7 @@ function Ops({ role, name }: { role: string; name: string | null }) {
           <Sec label={"Triase laporan warga" + (reps ? " · " + reps.length : "")} id="triage" aside={open + " terbuka"}>
             {err ? <p className="mt-3 text-[14px] text-danger">{err}</p> : !reps ? <div className="mt-3 space-y-2"><div className="skel h-14" /><div className="skel h-14" /></div>
               : reps.length === 0 ? <p className="mt-3 text-[14px] text-muted">Belum ada laporan.</p>
-              : <ul className="mt-1 divide-y divide-line">{reps.map((r) => <RepRow key={r.id} r={r} role={role} onDone={() => { loadReps(); loadAudit(); }} />)}</ul>}
+              : <ul className="mt-1 divide-y divide-line" data-testid="triage-list">{reps.map((r) => <RepRow key={r.id} r={r} role={role} onDone={() => { loadReps(); loadAudit(); }} />)}</ul>}
           </Sec>
           <Sec label="Area aktif · Indonesia" id="national-monitor" aside={hz ? ago(hz.generated_at) : undefined}>
             {!hz ? <div className="skel mt-3 h-24" /> : hz.active.length === 0 ? <p className="mt-3 text-[15px] text-muted">Tidak ada area Waspada ke atas saat ini.</p> : <ul className="mt-1 divide-y divide-line">{hz.active.slice(0, 10).map((a) => (
@@ -117,17 +118,34 @@ function RepRow({ r, role, onDone }: { r: Rep; role: string; onDone: () => void 
   const act = async (action: string) => { setBusy(action); try { const d = await j<Rep>("/api/v3/reports/" + r.id, { method: "PATCH", json: { action, note: "via ruang operasi" } }); setTl(d.timeline); toast("Laporan " + d.status_label.toLowerCase() + ". Tercatat di audit log."); onDone(); } catch (e) { toast(e instanceof Error ? e.message : "Gagal", "error"); } finally { setBusy(null); } };
   const recheck = async () => { setBusy("cross"); try { setCross(await j<Cross>("/api/v3/reports/" + r.id + "/crosscheck", { method: "POST" })); onDone(); } catch (e) { toast(e instanceof Error ? e.message : "Gagal", "error"); } finally { setBusy(null); } };
   const B = (a: string, label: string, pri = false) => <button key={a} onClick={() => act(a)} disabled={!!busy} data-action={a} className={(pri ? btnPri : btnSec) + " h-11 px-3"}>{busy === a && <Loader2 className="size-4 animate-spin" />}{label}</button>;
+  const ph = useReportPhoto(r.photo_url, open && !!r.photo_url);
+  const ago_ = wib(r.created_at, false);
   return (
-    <li className="py-3" data-report={r.id}>
-      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-start justify-between gap-3 text-left">
-        <span className="min-w-0"><span className="block text-[14px] font-medium">{TYPE_LABEL[r.type]}{r.depth_cm ? " · " + r.depth_cm + " cm" : ""} <span className="font-mono text-[12px] font-normal text-subtle">{r.id.slice(0, 8)}</span></span>
-          <span className="block truncate text-[12px] text-muted">{r.description || "Tanpa keterangan"}</span>
-          <span className="block text-[12px] text-subtle">{wib(r.created_at)} · <span className="font-mono">{r.lat.toFixed(4)}, {r.lon.toFixed(4)}</span>{r.reporter_role && r.reporter_role !== "public" ? " · oleh " + (ROLE_LABEL[r.reporter_role] || r.reporter_role) : ""}</span></span>
-        <span className="shrink-0 text-right text-[12px]"><span className={"block font-medium " + (ST_TONE[r.status] || "")}>{r.status_label}</span>{cross && <span className="block font-mono text-subtle">cek {cross.score}/100</span>}</span>
+    <li data-report={r.id} data-testid="triage-row">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="motion -mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-lg px-2 py-3 text-left hover:bg-raised/60" data-testid="triage-toggle">
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline gap-2 text-[15px] font-semibold tracking-[-0.01em]">{TYPE_LABEL[r.type]}{r.depth_cm ? <span className="font-normal text-muted">· {r.depth_cm} cm</span> : null}<span className="ml-auto shrink-0 text-[12px] font-normal tabular-nums text-subtle">{ago_}</span></span>
+          <span className="mt-1 flex flex-wrap items-center gap-1.5">
+            <span className={"inline-flex h-7 items-center rounded-md bg-raised px-2 text-[12px] font-medium " + (ST_TONE[r.status] || "")}>{r.status_label}</span>
+            {cross && <span className={"inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] tabular-nums " + (cross.verdict === "kuat" ? "bg-ok/10 text-ok-ink" : cross.verdict === "meragukan" ? "bg-danger/10 text-danger" : "bg-raised text-muted")} data-testid="sat-badge"><Satellite className="size-3.5" />{cross.score}</span>}
+            {r.photo_auth_status ? <PhotoBadge status={r.photo_auth_status} score={r.photo_auth_score} compact /> : <span className="inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[12px] text-subtle"><Camera className="size-3.5" />tanpa foto</span>}
+            {!r.public_visible && <span className="inline-flex h-7 items-center rounded-md px-1.5 text-[12px] text-alert-ink">tidak publik</span>}
+            <span className="font-mono text-[12px] text-subtle">{r.lat.toFixed(3)}, {r.lon.toFixed(3)}</span>
+          </span>
+        </span>
+        <ChevronDown className={"size-4 shrink-0 text-muted transition-transform " + (open ? "rotate-180" : "")} />
       </button>
       {open && (
-        <div className="appear mt-3 space-y-3 pl-0 lg:pl-2">
-          {cross ? <CrossView c={cross} /> : <p className="text-[13px] text-muted">Belum dicek.</p>}
+        <div className="appear mb-3 space-y-4 rounded-xl bg-canvas p-3.5 lg:p-4" data-testid="triage-detail">
+          <p className="text-[14px] leading-relaxed">{r.description || <span className="text-muted">Tanpa keterangan</span>}<span className="mt-0.5 block text-[12px] text-subtle">{wib(r.created_at)} · <span className="font-mono">{r.id.slice(0, 8)}</span>{r.reporter_role && r.reporter_role !== "public" ? " · oleh " + (ROLE_LABEL[r.reporter_role] || r.reporter_role) : " · warga anonim"}</span></p>
+          {r.photo_url && (
+            <section data-testid="triage-photo">
+              <div className="flex items-center justify-between gap-2"><h4 className="text-[14px] font-semibold">Foto & keaslian</h4>{r.photo_auth_status && <PhotoBadge status={r.photo_auth_status} score={r.photo_auth_score} />}</div>
+              {ph.src ? <img src={ph.src} alt="Foto laporan warga" className="mt-2 max-h-72 w-full rounded-lg bg-ink/90 object-contain" /> : ph.err ? <p className="mt-2 text-[13px] text-muted">Foto tidak bisa dimuat.</p> : <div className="skel mt-2 h-48 w-full" />}
+              {r.photo_auth_signals && <div className="mt-3"><PhotoForensics s={r.photo_auth_signals} /></div>}
+            </section>
+          )}
+          <section><h4 className="mb-1.5 text-[14px] font-semibold">Cek silang satelit & data</h4>{cross ? <CrossView c={cross} /> : <p className="text-[13px] text-muted">Belum dicek.</p>}</section>
           <div className="flex flex-wrap gap-2">
             <button onClick={recheck} disabled={!!busy} className={btnSec + " h-11 px-3"} data-action="crosscheck">{busy === "cross" ? <Loader2 className="size-4 animate-spin" /> : <Satellite className="size-4" />}Cek ulang satelit</button>
             {rk >= RANK.volunteer && r.status === "pending" && B("confirm", "Konfirmasi lapangan", rk === RANK.volunteer)}
@@ -136,7 +154,7 @@ function RepRow({ r, role, onDone }: { r: Rep; role: string; onDone: () => void 
             {rk >= RANK.official && !["rejected", "resolved"].includes(r.status) && B("reject", "Tolak")}
             {rk >= RANK.admin && r.status !== "resolved" && B("resolve", "Selesaikan")}
           </div>
-          {tl && <ol className="space-y-1 border-l border-line pl-3 text-[12px]">{tl.map((e, i) => <li key={i}><span className="font-medium">{e.to_label}</span> <span className="text-muted">· {e.actor_label}{e.note ? " · " + e.note : ""}</span> <span className="font-mono text-subtle">{wib(e.created_at, false)}</span></li>)}</ol>}
+          {tl && <section><h4 className="mb-1.5 text-[14px] font-semibold">Linimasa audit</h4><ol className="space-y-1 border-l border-line pl-3 text-[12px]">{tl.map((e, i) => <li key={i}><span className="font-medium">{e.to_label}</span> <span className="text-muted">· {e.actor_label}{e.note ? " · " + e.note : ""}</span> <span className="font-mono text-subtle">{wib(e.created_at, false)}</span></li>)}</ol></section>}
         </div>
       )}
     </li>

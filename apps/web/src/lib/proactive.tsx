@@ -1,7 +1,8 @@
 "use client";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ChevronDown, ExternalLink, Loader2, BellRing, BellOff, Play, MapPin, CheckCircle2, Clock } from "lucide-react";
+import { ExternalLink, Loader2, BellRing, BellOff, Play, MapPin, Clock, ChevronRight } from "lucide-react";
+import { Drawer } from "./photo";
 import { j, wib, ago, Sec, btnPri, btnSec } from "./v3";
 
 export type Sev = "pantau" | "waspada" | "siaga" | "bahaya";
@@ -133,59 +134,89 @@ function crispRecs(recs: StructRec[]): StructRec[] {
   }).map((r) => ({ ...r, evidence: r.evidence.replace(/^DEM (\d+) m dpl; /, "elevasi $1 m · ").replace(/hujan 3 hari terakhir/, "hujan 3 hari lalu") }));
 }
 const firstSentence = (t: string) => { const m = t.match(/^.*?[.!?](\s|$)/); return (m ? m[0] : t).trim(); };
-function AdvRow({ a, onShow }: { a: Advisory; onShow?: (a: Advisory) => void }) {
-  const [open, setOpen] = useState(false);
+const idn = (t: string) => t.replace(/(\d)\.(\d)/g, "$1,$2");
+/** One short signal line from the triggered evidence: "1 laporan banjir · debit sungai P93". */
+function signalLine(a: Advisory) {
+  const out: string[] = [];
+  for (const e of a.evidence_sources.filter((x) => x.triggered)) {
+    if (e.group === "lapangan") { const m = e.value.match(/^(\d+) laporan(?: \(([^)]+)\))?/); const kinds = m?.[2]?.split(",").map((k) => k.trim().replace(/\s\d+$/, "")) || []; out.push(m ? m[1] + " laporan" + (kinds.length ? " " + kinds.slice(0, 2).join(" & ") : "") : e.value); }
+    else if (e.group === "hidrologi") { const m = e.value.match(/P(\d+)/); out.push(m ? "debit sungai P" + m[1] : e.value); }
+    else if (e.group === "seismik") { const m = e.value.match(/^M([\d.]+) · (\d+) km/); out.push(m ? "gempa M" + m[1] + " · " + m[2] + " km" : "gempa"); }
+    else if (e.group === "meteorologi") { const m = e.value.match(/24j ke depan: ([\d,.]+) mm/); out.push(m ? "hujan " + m[1] + " mm/24 jam" : "hujan lebat"); }
+    else if (e.group === "satelit") out.push("lintasan Sentinel");
+    else if (e.group === "warga") out.push("laporan warga");
+  }
+  const uniq = [...new Set(out)];
+  return idn(uniq.slice(0, 2).join(" · ") || (a.headline.split(" — ")[1] || a.headline));
+}
+function AdvRow({ a, onOpen }: { a: Advisory; onOpen: (a: Advisory) => void }) {
   const isNew = a.status === "baru" || a.status === "eskalasi";
-  const mit = a.stage_summary?.telusuri?.mitigation; const recs = crispRecs(mit?.structural_recommendations ?? []);
-  const signal = a.headline.includes(" — ") ? a.headline.split(" — ").slice(1).join(" — ") : a.headline;
-  const action = firstSentence(a.preventive_action);
   return (
-    <li id={"pa-" + a.id} className="card p-4 lg:p-5" data-testid="proactive-advisory">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="text-[18px] font-semibold leading-snug tracking-[-0.02em]">{a.region_name}{isNew && <span className="ml-2 inline-flex h-5 items-center rounded bg-accent/10 px-1.5 align-middle text-[11px] font-medium text-accent">{a.status === "eskalasi" ? "Naik level" : "Baru"}</span>}</h3>
-          <p className="mt-0.5 text-[14px] leading-snug text-muted">{signal.replace(/(\d)\.(\d)/g, "$1,$2")}</p>
-        </div>
-        <span className={"inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium tabular-nums " + SEV_PILL[a.severity]} data-testid="score-pill"><span aria-hidden className={"size-1.5 rounded-full " + SEV_DOT[a.severity]} />{a.confidence_score}/100 · {sevLabel(a.severity)}</span>
-      </div>
-      <p className="mt-3 text-[15px] leading-relaxed text-ink">{action}</p>
-      {recs.length > 0 && (
-        <div className="mt-3 rounded-lg bg-canvas px-3.5 py-3" data-testid="proactive-structural">
-          <p className="flex items-baseline justify-between gap-2 text-[13px]"><span className="font-semibold text-ink">Mitigasi struktural</span>{mit?.elevation_m != null && <span className="tabular-nums text-subtle">elevasi {mit.elevation_m} m</span>}</p>
-          <ul className="mt-2 space-y-2.5">{recs.slice(0, 3).map((r) => (
-            <li key={r.key} data-testid="struct-rec"><p className="flex items-start justify-between gap-2 text-[14px] font-medium leading-snug">{r.title}{r.priority === "segera" && <span className="shrink-0 text-[12px] font-medium text-alert-ink">Segera</span>}</p>
-              <p className="mt-0.5 text-[13px] leading-snug text-muted tabular-nums">{r.evidence.replace(/(\d)\.(\d)/g, "$1,$2")}</p></li>))}</ul>
-        </div>
-      )}
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
-        <span className="inline-flex items-center gap-1.5"><CheckCircle2 className={"size-4 " + (/multi/i.test(a.corroboration) ? "text-ok-ink" : "text-subtle")} />{a.corroboration}</span>
-        <span className="tabular-nums text-subtle">terdeteksi {wib(a.created_at, false)}</span>
-      </div>
-      <div className="mt-1 flex flex-wrap gap-x-5 border-t border-line pt-1">
-        <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="inline-flex h-11 items-center gap-1 text-[14px] font-medium text-ink">Sumber & bukti data · {a.evidence_sources.length}<ChevronDown className={"size-4 transition-transform " + (open ? "rotate-180" : "")} /></button>
-        {onShow && <button onClick={() => onShow(a)} className="inline-flex h-11 items-center gap-1.5 text-[14px] font-medium text-accent"><MapPin className="size-4" />Fokus di peta</button>}
-      </div>
-      {open && (
-        <div className="appear" data-testid="proactive-evidence">
-          {a.preventive_action !== action && <p className="mb-2 text-[14px] leading-relaxed text-muted">{a.preventive_action}</p>}
-          <ul className="divide-y divide-line text-[13px]">
-            {a.evidence_sources.map((e, i) => (
-              <li key={i} className="flex items-start justify-between gap-3 py-2.5">
-                <span className="min-w-0"><span className={"inline-flex items-center gap-1.5 " + (e.triggered ? "font-medium text-ink" : "text-muted")}><span aria-hidden className={"size-1.5 rounded-full " + (e.triggered ? "bg-accent" : "bg-line")} />{e.source}</span><span className="block text-muted">{e.metric}</span>
-                  {e.url && <a href={e.url} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1 text-accent underline underline-offset-2">buka sumber<ExternalLink className="size-3" /></a>}</span>
-                <span className="max-w-[55%] shrink-0 text-right"><span className="block tabular-nums text-ink">{e.value}</span><span className="block tabular-nums text-subtle">{e.observed_at ? wib(e.observed_at) : "—"}</span></span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+    <li id={"pa-" + a.id} data-testid="proactive-advisory">
+      <button onClick={() => onOpen(a)} className="motion press group block w-full rounded-[14px] bg-surface px-4 py-3.5 text-left ring-1 ring-inset ring-line hover:bg-raised/50 hover:ring-ink/15 lg:px-5" data-testid="advisory-preview">
+        <span className="flex items-start justify-between gap-3">
+          <span className="min-w-0 truncate text-[17px] font-semibold leading-snug tracking-[-0.015em]">{a.region_name}{a.province && <span className="font-normal text-muted max-sm:hidden">, {a.province}</span>}</span>
+          <span className={"inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium tabular-nums " + SEV_PILL[a.severity]} data-testid="score-pill"><span aria-hidden className={"size-1.5 rounded-full " + SEV_DOT[a.severity]} />{a.confidence_score}/100 · {sevLabel(a.severity)}</span>
+        </span>
+        <span className="mt-1 block text-[15px] leading-snug text-ink/85 [text-wrap:pretty]" data-testid="advisory-signal">{signalLine(a)}</span>
+        <span className="mt-2 flex items-center justify-between gap-3 text-[13px] text-subtle">
+          <span className="min-w-0 truncate tabular-nums">{isNew && <span className="mr-1.5 font-medium text-accent">{a.status === "eskalasi" ? "Naik level" : "Baru"} ·</span>}{a.province && <span className="sm:hidden">{a.province} · </span>}<span className="max-sm:hidden">Diperbarui </span>{wib(a.updated_at, false)}</span>
+          <span className="inline-flex shrink-0 items-center gap-0.5 font-medium text-ink/80 group-hover:text-ink">Lihat rincian<ChevronRight className="size-4" /></span>
+        </span>
+      </button>
     </li>
+  );
+}
+const PRI: Record<string, string> = { segera: "Segera", terjadwal: "Terjadwal" };
+export function AdvisoryDetail({ a, onClose, onShow }: { a: Advisory | null; onClose: () => void; onShow?: (a: Advisory) => void }) {
+  if (!a) return null;
+  const mit = a.stage_summary?.telusuri?.mitigation; const recs = crispRecs(mit?.structural_recommendations ?? []);
+  const hydro = (mit as { hydro_pattern?: { peak7_percentile?: number; high_flow_days_year?: number; recent90_above_p90?: number } | null } | null | undefined)?.hydro_pattern;
+  return (
+    <Drawer open onClose={onClose} testId="advisory-detail" kicker={<span className="inline-flex items-center gap-2 whitespace-nowrap"><SevTag s={a.severity} /><span className="tabular-nums">{a.confidence_score}/100</span></span>}
+      title={<>{a.region_name}{a.province && <span className="font-normal text-muted">, {a.province}</span>}</>}
+      footer={<div className="flex gap-2">{onShow && <button onClick={() => { onShow(a); onClose(); }} className={btnPri + " h-12 flex-1"} data-testid="detail-focus"><MapPin className="size-4" />Fokus di peta</button>}<button onClick={onClose} className={btnSec + " h-12 px-5"} data-testid="detail-close">Tutup</button></div>}>
+      <p className="text-[15px] leading-relaxed text-muted">{idn(a.headline.split(" — ").slice(1).join(" — ") || a.headline)}</p>
+      <p className="mt-1.5 text-[13px] font-medium text-ink/80">{a.corroboration}</p>
+      <section className="mt-5" data-testid="detail-guidance">
+        <h3 className="text-[16px] font-semibold tracking-[-0.01em]">Langkah pencegahan</h3>
+        <ul className="mt-2 space-y-2 text-[15px] leading-relaxed">{a.preventive_action.split(/(?<=[.!?])\s+/).filter(Boolean).map((t) => <li key={t} className="flex gap-2.5"><span aria-hidden className="mt-2.5 size-1.5 shrink-0 rounded-full bg-accent" />{t}</li>)}</ul>
+      </section>
+      <section className="mt-6" data-testid="proactive-structural">
+        <h3 className="text-[16px] font-semibold tracking-[-0.01em]">Mitigasi & infrastruktur struktural</h3>
+        <dl className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-line text-[12px]">
+          <div className="bg-surface px-3 py-2"><dt className="text-muted">Elevasi DEM</dt><dd className="text-[17px] font-semibold tabular-nums">{mit?.elevation_m ?? "—"}<span className="text-[12px] font-normal text-subtle"> m</span></dd></div>
+          <div className="bg-surface px-3 py-2"><dt className="text-muted">Debit 7 hari</dt><dd className="text-[17px] font-semibold tabular-nums">{hydro?.peak7_percentile != null ? "P" + hydro.peak7_percentile : "—"}</dd></div>
+          <div className="bg-surface px-3 py-2"><dt className="text-muted">Hari debit tinggi</dt><dd className="text-[17px] font-semibold tabular-nums">{hydro?.high_flow_days_year ?? "—"}<span className="text-[12px] font-normal text-subtle"> /thn</span></dd></div>
+        </dl>
+        {mit?.pre_event_window && <p className="mt-3 text-[14px] leading-snug"><span className="text-muted">Jendela pra-kejadian: </span>{idn(mit.pre_event_window)}</p>}
+        {recs.length === 0 ? <p className="mt-3 text-[14px] text-muted">Belum ada pola kerentanan struktural yang melewati ambang di area ini.</p> : (
+          <ol className="mt-3 space-y-2.5">{recs.map((r) => (
+            <li key={r.key} className="rounded-lg bg-raised px-3.5 py-3" data-testid="struct-rec"><p className="flex items-start justify-between gap-2 text-[15px] font-semibold leading-snug">{r.title}<span className={"shrink-0 text-[12px] font-medium " + (r.priority === "segera" ? "text-alert-ink" : "text-subtle")}>{PRI[r.priority] || "Jangka menengah"}</span></p>
+              <p className="mt-1 text-[14px] leading-snug">{r.action}</p><p className="mt-1 text-[13px] leading-snug text-muted tabular-nums">Bukti: {idn(r.evidence)}</p></li>))}</ol>
+        )}
+        <p className="mt-2 text-[12px] text-subtle">Copernicus DEM GLO-90 · GloFAS 365 hari · Open-Meteo 7 hari. Indikatif untuk perencanaan, bukan kajian teknis.</p>
+      </section>
+      <section className="mt-6" data-testid="proactive-evidence">
+        <h3 className="text-[16px] font-semibold tracking-[-0.01em]">Sumber & bukti data · {a.evidence_sources.length}</h3>
+        <ul className="mt-1 divide-y divide-line text-[14px]">{a.evidence_sources.map((e, i) => (
+          <li key={i} className="py-3">
+            <p className="flex items-start justify-between gap-3"><span className={"inline-flex min-w-0 items-center gap-1.5 " + (e.triggered ? "font-medium text-ink" : "text-muted")}><span aria-hidden className={"size-1.5 shrink-0 rounded-full " + (e.triggered ? "bg-accent" : "bg-line")} />{e.source}</span><span className="shrink-0 text-[12px] tabular-nums text-subtle">{e.observed_at ? wib(e.observed_at) : "—"}</span></p>
+            <p className="mt-0.5 text-[13px] text-muted">{e.metric}</p><p className="mt-0.5 tabular-nums">{idn(e.value)}</p>
+            {e.url && <a href={e.url} target="_blank" rel="noreferrer" className="mt-0.5 inline-flex h-9 items-center gap-1 text-[13px] font-medium text-accent underline-offset-2 hover:underline">Buka sumber<ExternalLink className="size-3.5" /></a>}
+          </li>))}</ul>
+      </section>
+      <p className="mt-4 text-[12px] tabular-nums text-subtle">Terdeteksi {wib(a.created_at)} · diperbarui {wib(a.updated_at)}{a.notified_at ? " · notifikasi " + wib(a.notified_at) : ""} · bukan pengganti peringatan resmi BMKG/BNPB/BPBD.</p>
+    </Drawer>
   );
 }
 
 export function ProactivePanel({ onShow }: { onShow?: (a: Advisory) => void }) {
-  const { feed, err } = useProactive();
+  const { feed, err } = useProactive(); const [openId, setOpenId] = useState<string | null>(null);
   useEffect(() => { refreshProactive(); markProactiveSeen(); }, []);
+  useEffect(() => { const h = () => { const m = location.hash.match(/^#pa-(.+)$/); if (m) setOpenId(m[1]); }; h(); window.addEventListener("hashchange", h); return () => window.removeEventListener("hashchange", h); }, []);
+  const close = useCallback(() => { setOpenId(null); if (location.hash.startsWith("#pa-")) history.replaceState(null, "", location.pathname + location.search); }, []);
+  const sel = feed?.advisories.find((x) => x.id === openId) || null;
   return (
     <Sec label="Deteksi proaktif AI" id="proactive" aside={feed ? feed.advisories.length + " peringatan dini aktif" : undefined}>
       <p className="mt-2.5 max-w-[62ch] text-[15px] leading-relaxed text-muted">AI membaca satelit, hujan, debit sungai, gempa, dan laporan lapangan sebelum kejadian, mengecek silang antarsumber, lalu memberi tahu Anda. Setiap angka menyebut sumber dan waktunya.</p>
@@ -195,20 +226,23 @@ export function ProactivePanel({ onShow }: { onShow?: (a: Advisory) => void }) {
           <div className="mt-3"><Heartbeat feed={feed} /></div>
           <div className="mt-3"><NotifyControl /></div>
           {feed.advisories.length === 0 ? <p className="mt-3 text-[14px] text-muted">Tidak ada sinyal dini di atas ambang pada pemindaian terakhir.</p>
-            : <ul className="mt-4 space-y-3">{feed.advisories.slice(0, 12).map((a) => <AdvRow key={a.id} a={a} onShow={onShow} />)}</ul>}
+            : <ul className="mt-4 space-y-2.5">{feed.advisories.slice(0, 12).map((a) => <AdvRow key={a.id} a={a} onOpen={(x) => setOpenId(x.id)} />)}</ul>}
+          <AdvisoryDetail a={sel} onClose={close} onShow={onShow} />
           <p className="mt-3 text-[12px] leading-relaxed text-subtle">{feed.method.replace(/\s*\(Durable Object alarm\)/, "")} Bukan pengganti peringatan resmi BMKG/BNPB/BPBD.</p>
         </>}
     </Sec>
   );
 }
 
+/** "Kota Malang" -> "Malang", "Kabupaten Bandung Barat" -> "Bandung Barat"; long names keep their first two words, never cut mid-word. */
+export const shortRegion = (n: string) => { const s = n.replace(/^(Kota|Kabupaten|Kab\.)\s+/i, ""); const w = s.split(/\s+/); return s.length > 14 && w.length > 1 ? w.slice(0, 1).join(" ") : s; };
 export function ProactiveChip() {
   const { feed, unread } = useProactive();
   if (!feed) return null; const top = feed.advisories[0];
   return (
     <Link href={top ? "/alerts#pa-" + top.id : "/alerts#proactive"} data-testid="proactive-chip" className="float pointer-events-auto flex min-h-11 max-w-full items-center gap-2 rounded-lg bg-surface px-3 py-1.5 text-[12px] text-ink">
       <span className="relative flex size-2 shrink-0"><span className="absolute inline-flex size-full animate-ping rounded-full bg-ok opacity-60" /><span className="relative inline-flex size-2 rounded-full bg-ok" /></span>
-      <span className="min-w-0 truncate"><span className="font-medium">AI proaktif</span> · {top ? <><span className={SEV_TXT[top.severity]}>{top.severity_label}</span> {top.region_name}{feed.advisories.length > 1 ? " +" + (feed.advisories.length - 1) : ""}</> : "tidak ada sinyal"} · <span className="font-mono text-muted">{wib(feed.engine.last_run_at, false)}</span></span>
+      <span className="whitespace-nowrap" data-testid="proactive-chip-text"><span className="font-medium max-lg:sr-only">AI proaktif · </span>{top ? <><span className={"font-medium " + SEV_TXT[top.severity]}>{top.severity_label}</span> · {shortRegion(top.region_name)}{feed.advisories.length > 1 ? " +" + (feed.advisories.length - 1) : ""}</> : "tidak ada sinyal"}<span className="font-mono text-muted max-[399px]:hidden"> · {wib(feed.engine.last_run_at, false).replace(" WIB", "")}</span></span>
       {unread > 0 && <span className="ml-auto shrink-0 rounded-full bg-accent px-1.5 font-mono text-[10px] text-accent-ink">{unread}</span>}
     </Link>
   );

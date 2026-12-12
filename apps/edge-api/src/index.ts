@@ -6,7 +6,8 @@ import {
 import { shim, storeStub } from "./db";
 import { proactiveFeed, proactiveStatus } from "./proactive";
 import { quakesV2, floodsV2, sentinelV2, searchV2, pointV2, listReportsV2, purgeSynthetic } from "./live";
-import { RANK, ROLE_LABEL, hazards, briefing, crosscheck, repV3, triage, timeline, audit as audit3, auditList, migrate } from "./ops";
+import { RANK, ROLE_LABEL, hazards, briefing, crosscheck, repV3, triage, timeline, audit as audit3, auditList, migrate, migrate33 } from "./ops";
+import { verifyPhoto, decodeDataUrl, ORIGINAL_HEAD_MAX, PHOTO_MAX_DATAURL } from "./photo_verify";
 export { MitiStore } from "./db";
 
 const ATTR: Record<string, string> = { flood: "Citra banjir: Sentinel-1 (ESA/Copernicus)", bmkg: "Data cuaca & gempa: BMKG", osm: "Peta dasar: © OpenStreetMap contributors" };
@@ -344,7 +345,26 @@ on("GET", "/api/v2/floods", async ({ env, ctx }) => { const h = await floodsV2(e
 on("GET", "/api/v2/sentinel", async ({ env, ctx, url }) => { const b = (url.searchParams.get("bbox") || "104,-8,108,-4").split(",").map(Number); if (b.length !== 4 || b.some((x) => !Number.isFinite(x))) throw new HttpError(422, "bbox tidak valid"); const h = await sentinelV2(env, ctx, b); return { ...h.data, fetched_at: new Date(h.at).toISOString(), cache: h.cache, source: "Copernicus Data Space Ecosystem STAC" }; });
 on("GET", "/api/v2/search", async ({ env, ctx, url }) => searchV2(env, ctx, url.searchParams.get("q") || ""));
 on("GET", "/api/v2/point", async ({ env, ctx, url }) => pointV2(env, ctx, Number(url.searchParams.get("lat")), Number(url.searchParams.get("lon"))));
-on("GET", "/api/v2/reports", async ({ env }) => listReportsV2(env));
+on("GET", "/api/v2/reports", async ({ env }) => { await migrate33(env); return listReportsV2(env); });
+// v3.3 photo: public only once verified/resolved and visible; otherwise volunteer+ token required
+on("GET", "/api/v2/reports/{id}/photo", async ({ env, p, m }) => {
+  await migrate33(env); const r = await one(env, "SELECT id, status, public_visible FROM reports WHERE id=?", m[1]); if (!r) throw new HttpError(404, "Foto tidak ditemukan");
+  const isPublic = !!r.public_visible && (r.status === "verified" || r.status === "resolved"); if (!isPublic && (RANK[p.role] ?? 0) < RANK.volunteer) throw new HttpError(404, "Foto tidak ditemukan");
+  const ph = await one(env, "SELECT photo_data, mime FROM report_photos WHERE report_id=?", r.id); if (!ph) throw new HttpError(404, "Foto tidak ditemukan");
+  const dec = decodeDataUrl(ph.photo_data); if (!dec) throw new HttpError(404, "Foto tidak ditemukan");
+  return new Response(dec.bytes, { headers: { "Content-Type": dec.mime, "Cache-Control": isPublic ? "public, max-age=86400, immutable" : "private, max-age=300", "X-Content-Type-Options": "nosniff" } });
+});
+// v3.3 read-only forensic dry run: nothing is written to the database
+const rlPv = new Map<string, number[]>();
+on("POST", "/api/v2/photo/verify-preview", async ({ env, req, body }) => {
+  const ip = req.headers.get("cf-connecting-ip") || "x"; const hits = (rlPv.get(ip) || []).filter((t) => Date.now() - t < 600_000);
+  if (hits.length >= 20) throw new HttpError(429, "Terlalu banyak percobaan. Tunggu sebentar."); hits.push(Date.now()); rlPv.set(ip, hits);
+  const b: any = await body(); await migrate33(env);
+  const lat = Number(b.lat), lon = Number(b.lon);
+  try { const v = await verifyPhoto(env, { dataUrl: String(b.photo || ""), attestation: b.photo_attestation || null, originalHead: b.photo_original_head || null, reportPos: Number.isFinite(lat) && Number.isFinite(lon) && lat ? { lat, lon } : null }, (sha) => one(env, "SELECT id, created_at FROM reports WHERE photo_sha256=? LIMIT 1", sha));
+    return { dry_run: true, saved: false, ...v, would_be_public: v.status !== "flagged_synthetic" }; }
+  catch (e: any) { throw new HttpError(422, e?.message || "Foto tidak valid."); }
+});
 on("POST", "/api/v2/reports", async ({ env, req, ctx, p, body }) => createReport3(env, req, ctx, p, await body()));
 
 // ---------- v3: operations (roles, triage, audit, hazards, AI briefing) ----------
@@ -361,7 +381,18 @@ async function createReport3(env: Env, req: Request, ctx: ExecutionContext, p: {
   const depth = b.depth_cm == null || b.depth_cm === "" ? null : Math.max(0, Math.min(500, Math.round(Number(b.depth_cm))));
   const desc = String(b.description || "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 280) || null;
   const id = uid(), at = now();
-  await run(env, "INSERT INTO reports(id, user_id, lat, lon, type, description, status, sat, confidence, created_at, public_visible, depth_cm, reporter_role, client_id) VALUES (?,?,?,?,?,?, 'pending', 0, 0.3, ?, 1, ?, ?, ?)", id, p.user_id, +lat.toFixed(5), +lon.toFixed(5), type, desc, at, depth, p.role, cid);
+  await migrate33(env);
+  let pv: any = null;
+  if (b.photo) {
+    if (String(b.photo).length > PHOTO_MAX_DATAURL) throw new HttpError(413, "Foto terlalu besar (maks 260 KB setelah kompresi).");
+    try { pv = await verifyPhoto(env, { dataUrl: String(b.photo), attestation: b.photo_attestation || null, originalHead: b.photo_original_head ? String(b.photo_original_head).slice(0, Math.ceil(ORIGINAL_HEAD_MAX * 1.37)) : null, reportPos: { lat, lon }, queuedAt: b.queued_at || null }, (sha) => one(env, "SELECT id, created_at FROM reports WHERE photo_sha256=? LIMIT 1", sha)); }
+    catch (e: any) { throw new HttpError(422, e?.message || "Foto tidak valid."); }
+  }
+  const pub = pv?.status === "flagged_synthetic" ? 0 : 1;
+  await run(env, "INSERT INTO reports(id, user_id, lat, lon, type, description, status, sat, confidence, created_at, public_visible, depth_cm, reporter_role, client_id, photo_sha256, photo_auth_score, photo_auth_status, photo_auth_signals_json) VALUES (?,?,?,?,?,?, 'pending', 0, 0.3, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id, p.user_id, +lat.toFixed(5), +lon.toFixed(5), type, desc, at, pub, depth, p.role, cid,
+    pv?.sha256 ?? null, pv?.score ?? null, pv?.status ?? null, pv ? JSON.stringify({ signals: pv.signals, reasons: pv.reasons, width: pv.width, height: pv.height, format: pv.format, bytes: pv.bytes, engine: pv.engine, checked_at: pv.checked_at, source: b.photo_attestation?.source || null }) : null);
+  if (pv) { const dec = decodeDataUrl(String(b.photo)); await run(env, "INSERT OR REPLACE INTO report_photos(report_id, photo_data, mime, sha256, bytes, created_at) VALUES (?,?,?,?,?,?)", id, String(b.photo), dec?.mime || pv.mime, pv.sha256, pv.bytes, at);
+    if (pv.status !== "verified_live") await audit3(env, p, "photo." + pv.status, id, { score: pv.score, reasons: pv.reasons }); }
   await run(env, "INSERT INTO report_events(id, report_id, from_status, to_status, actor, actor_id, note, created_at) VALUES (?,?,?,?,?,?,?,?)", uid(), id, null, "pending", p.role === "public" ? "warga" : p.role, p.user_id, b.queued_at ? "dikirim dari antrean offline (" + String(b.queued_at).slice(0, 19) + ")" : null, at);
   await audit3(env, p, "report.create", id, { type, lat: +lat.toFixed(3), lon: +lon.toFixed(3), offline: !!b.queued_at });
   const row = await one(env, "SELECT * FROM reports WHERE id=?", id);
@@ -386,7 +417,7 @@ on("POST", "/api/v2/proactive/run", async ({ env, p }) => {
 });
 on("GET", "/api/v3/hazards", async ({ env, ctx }) => hazards(env, ctx));
 on("GET", "/api/v3/briefing", async ({ env, ctx }) => briefing(env, ctx));
-on("GET", "/api/v3/reports", async ({ env, p, url }) => { need(p, "volunteer"); await migrate(env); const st = url.searchParams.get("status");
+on("GET", "/api/v3/reports", async ({ env, p, url }) => { need(p, "volunteer"); await migrate(env); await migrate33(env); const st = url.searchParams.get("status");
   const rows = await all(env, "SELECT * FROM reports WHERE created_at > ? " + (st ? "AND status=? " : "") + "ORDER BY created_at DESC LIMIT 200", ...(st ? [ago(14 * 24 * H), st] : [ago(14 * 24 * H)]));
   const counts = await all(env, "SELECT status, count(*) n FROM reports GROUP BY status"); return { items: rows.map(repV3), counts: Object.fromEntries(counts.map((c: any) => [c.status, c.n])) }; });
 on("GET", "/api/v3/reports/lookup", async ({ env, url }) => { await migrate(env); const ids = (url.searchParams.get("ids") || "").split(",").filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 20); if (!ids.length) return { items: [] };
@@ -429,6 +460,7 @@ export default {
         const p = await principal(env, req);
         let cached: any; const body = async () => (cached ??= await req.json().catch(() => ({})));
         const data = await h({ ctx, env, req, url, p, m, body });
+        if (data instanceof Response) { const hd = new Headers(data.headers); for (const [k, v] of Object.entries(corsHeaders(env, req))) hd.set(k, v); return new Response(data.body, { status: data.status, headers: hd }); }
         if (Date.now() - lastLoop > 15 * 60_000) { lastLoop = Date.now(); ctx.waitUntil(livingLoop(env).catch(() => undefined)); }
         const v2get = req.method === "GET" && url.pathname.startsWith("/api/v2/") && !url.pathname.startsWith("/api/v2/proactive");
         return respond(env, req, data, req.method === "POST" && /reports$|family$|locations$|override$/.test(url.pathname) ? 201 : 200, v2get ? { "Cache-Control": url.pathname.endsWith("/reports") ? "no-store" : "public, max-age=20, stale-while-revalidate=120" } : {});

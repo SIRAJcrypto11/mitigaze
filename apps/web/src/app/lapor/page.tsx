@@ -5,6 +5,8 @@ import { LocateFixed, Loader2, CloudOff, Waves, Droplets, Mountain, Activity, Tr
 import { API_ORIGIN } from "@/lib/api";
 import { enqueue, listQueued, flushQueue } from "@/lib/offlineQueue";
 import { j, wib, ago, PageHead, Sec, CrossView, TYPE_LABEL, btnPri, btnSec, field, type Rep } from "@/lib/v3";
+import { CameraCapture, type CapturedPhoto } from "@/components/CameraCapture";
+import { PhotoBadge } from "@/lib/photo";
 
 const PinPicker = dynamic(() => import("@/components/PinPicker"), { ssr: false, loading: () => <div className="skel h-56 w-full" /> });
 const TYPES = ["banjir", "genangan", "longsor", "gempa", "pohon_tumbang", "jalan_putus", "lainnya"];
@@ -19,7 +21,7 @@ export default function LaporPage() {
   const [type, setType] = useState(""); const [depth, setDepth] = useState(""); const [desc, setDesc] = useState("");
   const [busy, setBusy] = useState(false); const [locating, setLocating] = useState(false);
   const [err, setErr] = useState<string | null>(null); const [done, setDone] = useState<Rep | null>(null); const [queuedMsg, setQueuedMsg] = useState<string | null>(null);
-  const [feed, setFeed] = useState<Feed[] | null>(null); const [my, setMy] = useState<Rep[]>([]); const [queued, setQueued] = useState(0);
+  const [photo, setPhoto] = useState<CapturedPhoto | null>(null); const [feed, setFeed] = useState<Feed[] | null>(null); const [my, setMy] = useState<Rep[]>([]); const [queued, setQueued] = useState(0);
 
   const load = useCallback(() => {
     fetch(API_ORIGIN + "/api/v2/reports").then((r) => r.json()).then((d) => setFeed(d.features)).catch(() => setFeed((f) => f ?? []));
@@ -38,16 +40,16 @@ export default function LaporPage() {
     if (!pos) { setErr("Tentukan lokasi: pakai GPS atau ketuk peta."); return; }
     if (!type) { setErr("Pilih jenis kejadian."); return; }
     setBusy(true); setErr(null); setDone(null); setQueuedMsg(null);
-    const payload = { lat: pos.lat, lon: pos.lon, type, depth_cm: depth || null, description: desc, client_id: crypto.randomUUID() };
-    const offline = async () => { await enqueue({ ...payload, queued_at: new Date().toISOString() }); setQueued((q) => q + 1); setQueuedMsg("Tersimpan di perangkat. Terkirim otomatis saat online."); setType(""); setDepth(""); setDesc(""); };
+    const payload: Record<string, unknown> = { lat: pos.lat, lon: pos.lon, type, depth_cm: depth || null, description: desc, client_id: crypto.randomUUID(), ...(photo ? { photo: photo.dataUrl, photo_attestation: photo.attestation, photo_original_head: photo.originalHead || null } : {}) };
+    const offline = async () => { await enqueue({ ...payload, queued_at: new Date().toISOString() }); setQueued((q) => q + 1); setQueuedMsg("Tersimpan di perangkat" + (photo ? " beserta foto" : "") + ". Terkirim otomatis saat online."); setType(""); setDepth(""); setDesc(""); setPhoto(null); };
     try {
       if (!navigator.onLine) await offline();
-      else { const r = await send(payload); setDone(r); setType(""); setDepth(""); setDesc(""); load(); }
+      else { const r = await send(payload); setDone(r); setType(""); setDepth(""); setDesc(""); setPhoto(null); load(); }
     } catch (e) { const m = e instanceof Error ? e.message : ""; if (/fetch|network|Failed/i.test(m)) await offline(); else setErr(m || "Laporan gagal dikirim. Periksa koneksi."); } finally { setBusy(false); }
   };
   return (
     <div className="mx-auto w-full max-w-6xl px-4 pb-8 pt-4 lg:px-8 lg:pt-8">
-      <PageHead kicker="Lapor" title="Laporkan kondisi" sub="Tanpa akun dan tanpa nama. Setiap laporan dicek otomatis terhadap lintasan Sentinel, hujan, dan laporan sekitar, lalu ditinjau petugas." />
+      <PageHead kicker="Lapor" title="Laporkan kondisi" sub="Tanpa akun dan tanpa nama. Lokasi, foto kamera langsung, dan kondisi dicek otomatis terhadap Sentinel, hujan, dan laporan sekitar, lalu ditinjau petugas." />
       <div className="mt-6 gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
         <div className="space-y-6">
           <Sec label="1. Pilih lokasi">
@@ -65,6 +67,9 @@ export default function LaporPage() {
                 <textarea value={desc} onChange={(e) => setDesc(e.target.value.slice(0, 280))} rows={2} placeholder="Air masuk jalan depan pasar, motor tidak bisa lewat" className={field + " mt-1.5 h-auto py-2"} /></label>
             </div>
           </Sec>
+          <Sec label="3. Foto kondisi langsung" aside="opsional" id="photo-step">
+            <div className="mt-3"><CameraCapture value={photo} onChange={setPhoto} /></div>
+          </Sec>
           {err && <p role="alert" className="text-[14px] text-danger">{err}</p>}
           {queuedMsg && <p role="status" className="flex items-center gap-2 text-[14px] text-warn-ink" data-testid="queued-msg"><CloudOff className="size-4" />{queuedMsg}</p>}
           <button onClick={submit} disabled={busy} className={btnPri + " h-12 w-full"} data-testid="submit">{busy && <Loader2 className="size-4 animate-spin" />}{busy ? "Mengirim dan mengecek data satelit" : "Kirim laporan"}</button>
@@ -72,6 +77,7 @@ export default function LaporPage() {
             <div role="status" className="card p-4" data-testid="report-done">
               <p className="flex items-center gap-2 text-[16px] font-semibold"><CheckCircle2 className="size-5 text-ok-ink" />Laporan diterima · {wib(done.created_at)}</p>
               <p className="mt-1 text-[14px] text-muted">ID <span className="font-mono">{done.id.slice(0, 8)}</span> · status {done.status_label.toLowerCase()} · tampil di peta dan antrean petugas.</p>
+              {done.photo_auth_status && <div className="mt-2"><PhotoBadge status={done.photo_auth_status} score={done.photo_auth_score} /></div>}
               {done.crosscheck && <div className="mt-2"><CrossView c={done.crosscheck} /></div>}
             </div>
           )}

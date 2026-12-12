@@ -7,6 +7,7 @@ import type { Basemap, Overlay, FC, Picked } from "@/components/LiveMap";
 import { API_ORIGIN } from "@/lib/api";
 import { BrandMark } from "@/components/BrandMark";
 import { ProactiveChip } from "@/lib/proactive";
+import { PhotoBadge } from "@/lib/photo";
 
 const LiveMap = dynamic(() => import("@/components/LiveMap").then((m) => m.LiveMap), { ssr: false });
 const SW = 1.5;
@@ -240,7 +241,7 @@ function Details({ info, tab, quakes, quakeAt, onQuake }: { info: Point; tab: Ta
       )}
       {tab === "ringkas" && <section>
         <H t="Langkah yang disarankan" s="analisis otomatis" />
-        <ul className="mt-2 space-y-2 text-[15px] leading-relaxed">{info.ai.actions.map((a) => <li key={a} className="flex gap-2.5"><span className="mt-2.5 size-1.5 shrink-0 rounded-full bg-accent" />{a}</li>)}</ul>
+        <ul className="mt-2 space-y-2 text-[15px] leading-relaxed">{info.ai.actions.slice(0, 2).map((a) => <li key={a} className="flex gap-2.5"><span className="mt-2.5 size-1.5 shrink-0 rounded-full bg-accent" />{a}</li>)}</ul>
         {info.mitigation_profile && <MitigationBlock m={info.mitigation_profile} />}
         <p className="mt-3 text-[12px] text-muted">Sumber: {info.risk.factors.length} faktor live · skor dihitung {wib(info.risk.computed_at)}. Buka tab Cuaca & skor untuk rincian.</p>
       </section>}
@@ -288,6 +289,7 @@ function FeatureDetail({ sel, onClose, onInspect }: { sel: Picked; onClose: () =
       <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="text-[13px] text-muted">{kind}</p><h2 className="text-[18px] font-semibold capitalize leading-snug tracking-[-0.02em]">{title}</h2></div>
         <button aria-label="Kembali ke titik" onClick={onClose} className="-mr-2 flex h-11 shrink-0 items-center gap-1 px-2 text-[13px] font-medium text-ink"><X className="size-4" strokeWidth={SW} />Tutup</button></div>
       {img && <img src={img} alt={"Pratinjau " + kind} loading="lazy" className="mt-2 max-h-48 w-full rounded-lg bg-raised object-contain" />}
+      {sel.layer === "reports" && p.photo_url && <div className="mt-2" data-testid="incident-photo"><img src={API_ORIGIN + String(p.photo_url)} alt="Foto laporan warga terverifikasi" loading="lazy" className="max-h-56 w-full rounded-lg bg-ink/90 object-contain" />{p.photo_auth_status && <div className="mt-1.5"><PhotoBadge status={p.photo_auth_status as "verified_live"} score={p.photo_auth_score != null ? Number(p.photo_auth_score) : null} /></div>}</div>}
       <dl className="mt-2 text-[14px]">{rows.map(([k, v]) => <div key={k} className="flex gap-3 border-t border-line py-2 first:border-0"><dt className="w-28 shrink-0 text-[13px] text-muted">{k}</dt><dd className="min-w-0 break-words">{v}</dd></div>)}</dl>
       {nf && <div className="mt-3 rounded-xl bg-raised px-3.5 py-3 text-[14px]" data-testid="incident-needs"><p className="text-[13px] font-semibold text-ink">Kebutuhan bantuan & tindak lanjut</p><p className="mt-1 font-medium leading-snug">{nf.need}</p><p className="mt-0.5 leading-snug text-muted">{nf.follow}</p><p className="mt-1.5 text-[12px] text-subtle">Disimpulkan dari jenis dan kedalaman yang dilaporkan, bukan permintaan resmi.</p></div>}
       <div className="mt-2 flex flex-wrap gap-x-4">
@@ -300,9 +302,22 @@ function FeatureDetail({ sel, onClose, onInspect }: { sel: Picked; onClose: () =
 
 function MitigationBlock({ m }: { m: Mitigation }) {
   const n = (x: number | null | undefined) => x == null ? "—" : x.toLocaleString("id-ID", { maximumFractionDigits: 1 });
+  const [open, setOpen] = useState(false); const k = m.structural_recommendations.length;
   return (
-    <section className="mt-5 border-t border-line pt-4" data-testid="mitigation">
-      <div className="flex items-baseline justify-between gap-2"><h3 className="text-[16px] font-semibold tracking-[-0.02em]">Mitigasi & infrastruktur</h3><span className="text-[12px] tabular-nums text-subtle">{wib(m.computed_at)}</span></div>
+    <section className="mt-4">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} data-testid="mitigation-toggle" className="motion press flex min-h-14 w-full items-center gap-3 rounded-xl bg-raised px-3.5 py-2.5 text-left hover:bg-raised/70">
+        <span className="min-w-0 flex-1"><span className="block text-[15px] font-semibold tracking-[-0.01em]">Mitigasi & infrastruktur · {k ? k + " rekomendasi" : "tidak ada rekomendasi"}</span>
+          <span className="block truncate text-[13px] text-muted tabular-nums">Elevasi {n(m.elevation_m)} m{m.hydro_pattern ? " · debit P" + m.hydro_pattern.peak7_percentile : ""}{k ? " · " + m.structural_recommendations[0].title : ""}</span></span>
+        <ChevronDown className={"size-5 shrink-0 text-muted transition-transform " + (open ? "rotate-180" : "-rotate-90")} strokeWidth={SW} />
+      </button>
+      {open && <MitigationFull m={m} n={n} />}
+    </section>
+  );
+}
+function MitigationFull({ m, n }: { m: Mitigation; n: (x: number | null | undefined) => string }) {
+  return (
+    <div className="appear mt-3" data-testid="mitigation">
+      <div className="flex items-baseline justify-between gap-2"><h3 className="text-[15px] font-semibold tracking-[-0.01em]">Profil kerentanan struktural</h3><span className="text-[12px] tabular-nums text-subtle">{wib(m.computed_at)}</span></div>
       <dl className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-line text-[12px]">
         <div className="bg-surface px-2.5 py-2"><dt className="text-muted">Elevasi DEM</dt><dd className="text-[17px] font-semibold tabular-nums">{n(m.elevation_m)}<span className="text-[12px] font-normal text-subtle"> m</span></dd></div>
         <div className="bg-surface px-2.5 py-2"><dt className="text-muted">Debit puncak</dt><dd className="text-[17px] font-semibold tabular-nums">{m.hydro_pattern ? "P" + m.hydro_pattern.peak7_percentile : "—"}<span className="text-[12px] font-normal text-subtle"> 7 hari</span></dd></div>
@@ -315,6 +330,6 @@ function MitigationBlock({ m }: { m: Mitigation }) {
             <p className="mt-0.5 text-[13px] leading-snug text-muted tabular-nums">{r.evidence.replace(/(\d)\.(\d)/g, "$1,$2")}</p><p className="mt-1 text-[14px] leading-snug">{r.action}</p></li>))}</ol>
       )}
       <p className="mt-3 text-[12px] leading-relaxed text-subtle">{m.elevation_source} · GloFAS 365 hari · Open-Meteo 7 hari · BMKG · PetaBencana. Rekomendasi indikatif untuk perencanaan, bukan kajian teknis.</p>
-    </section>
+    </div>
   );
 }

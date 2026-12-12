@@ -132,14 +132,15 @@ export async function crosscheck(env: Env, ctx: ExecutionContext, r: any) {
   const verdict = score >= 65 ? "kuat" : score >= 40 ? "perlu_tinjau" : "meragukan";
   const out = { score, verdict, label: verdict === "kuat" ? "Didukung data" : verdict === "perlu_tinjau" ? "Perlu tinjauan" : "Meragukan", checks: checks.map(({ w, ...c }) => c),
     note: "Sentinel menandai lintasan/citra yang mencakup titik. Deteksi genangan SAR membutuhkan pemrosesan scene; keputusan akhir tetap oleh petugas.", mode: "Mode Resilien (rules-v3)", ms: Date.now() - t0, checked_at: iso(Date.now()) };
-  await run(env, "UPDATE reports SET ai=?, sat=?, public_visible=CASE WHEN status IN ('verified','resolved','field_confirmed') THEN 1 ELSE ? END WHERE id=?", JSON.stringify(out), lastS1 ? 1 : 0, verdict === "meragukan" ? 0 : 1, r.id);
+  await run(env, "UPDATE reports SET ai=?, sat=?, public_visible=CASE WHEN status IN ('verified','resolved') THEN 1 WHEN photo_auth_status='flagged_synthetic' THEN 0 WHEN status='field_confirmed' THEN 1 ELSE ? END WHERE id=?", JSON.stringify(out), lastS1 ? 1 : 0, verdict === "meragukan" ? 0 : 1, r.id);
   return out;
 }
 
 // ---------- reports v3 ----------
 const STATUS_LABEL: Record<string, string> = { pending: "Menunggu", field_confirmed: "Dikonfirmasi relawan", verified: "Terverifikasi", flagged: "Ditandai", rejected: "Ditolak", resolved: "Selesai" };
 export const repV3 = (r: any) => ({ id: r.id, lat: r.lat, lon: r.lon, type: r.type, description: r.description, depth_cm: r.depth_cm ?? (r.confidence > 1 ? r.confidence : null), status: r.status, status_label: STATUS_LABEL[r.status] || r.status,
-  created_at: r.created_at, verified_at: r.verified_at, reporter_role: r.reporter_role || null, crosscheck: r.ai ? JSON.parse(r.ai) : null, public_visible: !!r.public_visible, sentinel_pass: !!r.sat });
+  created_at: r.created_at, verified_at: r.verified_at, reporter_role: r.reporter_role || null, crosscheck: r.ai ? JSON.parse(r.ai) : null, public_visible: !!r.public_visible, sentinel_pass: !!r.sat,
+  photo_url: r.photo_sha256 ? "/api/v2/reports/" + r.id + "/photo" : null, photo_auth_status: r.photo_auth_status || null, photo_auth_score: r.photo_auth_score ?? null, photo_auth_signals: r.photo_auth_signals_json ? JSON.parse(r.photo_auth_signals_json) : null });
 // transitions allowed per role
 const ACTIONS: Record<string, { to: string; min: string }> = { confirm: { to: "field_confirmed", min: "volunteer" }, verify: { to: "verified", min: "official" }, flag: { to: "flagged", min: "official" }, reject: { to: "rejected", min: "official" }, resolve: { to: "resolved", min: "admin" } };
 export async function triage(env: Env, p: { user_id: string | null; role: string }, id: string, b: any) {
@@ -147,10 +148,13 @@ export async function triage(env: Env, p: { user_id: string | null; role: string
   if ((RANK[p.role] ?? 0) < RANK[a.min]) throw new HttpError(403, "Peran " + (ROLE_LABEL[p.role] || p.role) + " tidak bisa melakukan aksi ini.");
   const r = await one(env, "SELECT * FROM reports WHERE id=?", id); if (!r) throw new HttpError(404, "Laporan tidak ditemukan");
   const note = String(b.note || "").replace(/<[^>]*>/g, "").slice(0, 200) || null; const at = iso(Date.now());
-  await run(env, "UPDATE reports SET status=?, verified_at=?, verified_by=?, public_visible=? WHERE id=?", a.to, at, p.user_id, a.to === "rejected" ? 0 : 1, id);
+  // a photo flagged as synthetic stays off the public map until an officer (not a volunteer) reviews it
+  const held = r.photo_auth_status === "flagged_synthetic" && (RANK[p.role] ?? 0) < RANK.official;
+  const vis = a.to === "rejected" ? 0 : held ? (r.public_visible ? 1 : 0) : 1;
+  await run(env, "UPDATE reports SET status=?, verified_at=?, verified_by=?, public_visible=? WHERE id=?", a.to, at, p.user_id, vis, id);
   await run(env, "INSERT INTO report_events(id, report_id, from_status, to_status, actor, actor_id, note, created_at) VALUES (?,?,?,?,?,?,?,?)", uid(), id, r.status, a.to, p.role, p.user_id, note, at);
   await audit(env, p, "report." + b.action, id, { from: r.status, to: a.to, note });
-  return { ...repV3({ ...r, status: a.to, verified_at: at }), timeline: await timeline(env, id) };
+  return { ...repV3({ ...r, status: a.to, verified_at: at, public_visible: vis }), timeline: await timeline(env, id) };
 }
 export async function timeline(env: Env, id: string) { return (await all(env, "SELECT from_status, to_status, actor, note, created_at FROM report_events WHERE report_id=? ORDER BY created_at", id)).map((e: any) => ({ ...e, to_label: STATUS_LABEL[e.to_status] || e.to_status, actor_label: ROLE_LABEL[e.actor] || e.actor })); }
 export async function audit(env: Env, p: { user_id: string | null; role: string }, action: string, target: string, details: unknown) {
@@ -165,4 +169,11 @@ export async function migrate(env: Env) {
   for (const s of ["ALTER TABLE reports ADD COLUMN depth_cm INTEGER", "ALTER TABLE reports ADD COLUMN reporter_role TEXT", "ALTER TABLE reports ADD COLUMN client_id TEXT"]) { try { await run(env, s); } catch {} }
   try { await run(env, "UPDATE reports SET depth_cm=CAST(confidence AS INTEGER) WHERE depth_cm IS NULL AND confidence > 1"); } catch {}
   await kvSet(env, "mig:v3", { at: iso(Date.now()) });
+}
+let mig33 = false;
+export async function migrate33(env: Env) {
+  if (mig33) return; const done = await kvGet(env, "mig:v33").catch(() => null); if (done) { mig33 = true; return; }
+  for (const s of ["ALTER TABLE reports ADD COLUMN photo_sha256 TEXT", "ALTER TABLE reports ADD COLUMN photo_auth_score INTEGER", "ALTER TABLE reports ADD COLUMN photo_auth_status TEXT", "ALTER TABLE reports ADD COLUMN photo_auth_signals_json TEXT",
+    "CREATE TABLE IF NOT EXISTS report_photos (report_id TEXT PRIMARY KEY, photo_data TEXT NOT NULL, mime TEXT, sha256 TEXT, bytes INTEGER, created_at TEXT NOT NULL)", "CREATE INDEX IF NOT EXISTS idx_rep_photo_sha ON reports(photo_sha256)"]) { try { await run(env, s); } catch {} }
+  await kvSet(env, "mig:v33", { at: iso(Date.now()) }); mig33 = true;
 }

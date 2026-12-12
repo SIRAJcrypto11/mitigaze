@@ -57,7 +57,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-[90] focus:m-2 focus:rounded-md focus:bg-surface focus:p-3">Lewati ke konten</a>
       {/* Desktop rail */}
       <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col border-r border-line bg-canvas lg:flex">
-        <div className="flex h-14 items-center justify-between border-b border-line px-4"><Link href="/" className="flex items-center gap-2.5"><BrandMark size={26} /><Wordmark /></Link><Link href="/updates" data-testid="version-pill" aria-label="Pembaruan v3.2" className={"motion rounded-full px-2 py-0.5 font-mono text-[11px] ring-1 ring-inset ring-line hover:bg-raised " + (path.startsWith("/updates") ? "text-accent" : "text-muted")}>v3.2</Link></div>
+        <div className="flex h-14 items-center justify-between border-b border-line px-4"><Link href="/" className="flex items-center gap-2.5"><BrandMark size={26} /><Wordmark /></Link><Link href="/updates" data-testid="version-pill" aria-label="Pembaruan v3.3" className={"motion rounded-full px-2 py-0.5 font-mono text-[11px] ring-1 ring-inset ring-line hover:bg-raised " + (path.startsWith("/updates") ? "text-accent" : "text-muted")}>v3.3</Link></div>
         <nav className="flex-1 space-y-0.5 p-2" aria-label="Navigasi utama">
           {items.map(({ href, label, icon: Icon }) => (
             <Link key={href} href={href} aria-current={active(href) ? "page" : undefined}
@@ -77,7 +77,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* Mobile header */}
         <header className={"sticky top-0 z-40 h-12 items-center justify-between border-b border-line bg-canvas px-3 lg:hidden " + (isMap ? "hidden" : "flex")}>
           <Link href="/" className="flex items-center gap-2"><BrandMark size={22} /><Wordmark /></Link>
-          <div className="flex items-center gap-3"><Link href="/updates" data-testid="version-pill-m" className="flex h-11 items-center font-mono text-[11px] text-muted"><span className="rounded-full px-2 py-0.5 ring-1 ring-inset ring-line">v3.2</span></Link>{online ? <LivingPulse variant="inline" /> : <span className="flex items-center gap-2 text-xs text-muted"><span className="size-2 rounded-full bg-danger-dot" />Offline</span>}</div>
+          <div className="flex items-center gap-3"><Link href="/updates" data-testid="version-pill-m" className="flex h-11 items-center font-mono text-[11px] text-muted"><span className="rounded-full px-2 py-0.5 ring-1 ring-inset ring-line">v3.3</span></Link>{online ? <LivingPulse variant="inline" /> : <span className="flex items-center gap-2 text-xs text-muted"><span className="size-2 rounded-full bg-danger-dot" />Offline</span>}</div>
         </header>
         {!online && (
           <div role="status" data-testid="offline-banner" className="flex items-center gap-2 border-b border-line bg-raised px-3 py-2 text-sm text-warning">

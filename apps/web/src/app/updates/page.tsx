@@ -8,15 +8,30 @@ interface Status { last_run_at: string | null; next_run_at: string | null; alarm
 interface Living { heartbeat_at: string; sources: { key: string; label: string; state: string; last_sync: string | null }[]; latest_sentinel_scene: { id: string; acquired_at: string; platform: string | null } | null }
 interface Health { status: string; checks: { name: string; ok: boolean }[] }
 
-const VERSION = "v3.2";
-const V32_AT = process.env.NEXT_PUBLIC_V32_AT || "2026-12-12T10:30:00+07:00";
+const VERSION = "v3.3";
+const V33_AT = process.env.NEXT_PUBLIC_V33_AT || "2026-12-12T10:45:00+07:00";
+const V32_AT = process.env.NEXT_PUBLIC_V32_AT || "2026-12-12T09:54:23+07:00";
 const V31_AT = process.env.NEXT_PUBLIC_V31_AT || "2026-12-12T09:45:00+07:00";
 const REPO = "https://github.com/SIRAJcrypto11/mitigaze";
 type Tag = "AI Proaktif" | "Peta & Satelit" | "UX" | "Keamanan & Role" | "Data Live";
 const TAG_TONE: Record<Tag, string> = { "AI Proaktif": "text-accent", "Peta & Satelit": "text-info", UX: "text-ink", "Keamanan & Role": "text-alert-ink", "Data Live": "text-ok-ink" };
 interface Release { v: string; title: string; at: string; commit: string | null; tags: Tag[]; summary: string; changes: string[]; verified: string[] }
 const RELEASES: Release[] = [
-  { v: "v3.2", title: "Tipografi editorial dan rekomendasi mitigasi terkalibrasi", at: V32_AT, commit: null, tags: ["UX", "AI Proaktif", "Peta & Satelit"],
+  { v: "v3.3", title: "Foto kamera langsung dengan cek keaslian AI, dan pratinjau ringkas", at: V33_AT, commit: null, tags: ["Keamanan & Role", "AI Proaktif", "UX"],
+    summary: "Laporan warga kini bisa melampirkan foto, tetapi hanya dari kamera langsung. Setiap foto dicek otomatis: foto buatan AI, hasil edit, foto lama, atau foto daur ulang ditahan dari peta publik sampai petugas meninjaunya. Semua daftar kini tampil ringkas, dan rinciannya terbuka saat diketuk.",
+    changes: [
+      "Lapor langkah 3: jendela kamera belakang langsung di dalam kartu, tanpa tombol unggah dari galeri. Bila kamera browser tidak tersedia, aplikasi membuka kamera perangkat (capture=environment).",
+      "Saat memotret, dua frame berjarak ±180 ms dibandingkan piksel demi piksel untuk membuktikan sensor kamera hidup, lalu foto dikompres ≤ 220 KB dan diberi sidik SHA-256 serta waktu dan GPS saat memotret.",
+      "Mesin forensik foto di server: atestasi kamera, umur foto (≤ 5 menit), gerak sensor, pindai metadata EXIF/XMP/C2PA/PNG untuk tanda Midjourney, DALL-E, Stable Diffusion, Firefly, Flux, Imagen, dan perangkat lunak edit, dimensi khas model AI, kecocokan hash, jarak GPS ke pin, dan deteksi foto identik yang pernah dikirim.",
+      "Foto bertanda AI/edit atau daur ulang otomatis disembunyikan dari peta publik sampai Petugas/Admin meninjau. Relawan tidak bisa membuatnya publik.",
+      "Foto antrean offline ikut tersimpan di perangkat dan dinilai berdasarkan waktu saat masuk antrean.",
+      "Peringatan dini: kartu pratinjau 3 baris (wilayah dan level, satu baris sinyal, waktu pembaruan). Ketuk untuk membuka panel rincian berisi langkah pencegahan, mitigasi struktural, dan sumber data lengkap.",
+      "Peta: tab Ringkasan lebih ringan, mitigasi & infrastruktur terbuka saat diketuk. Foto laporan terverifikasi tampil di detail kejadian.",
+      "Ruang operasi: baris triase ringkas dengan lencana status, satelit, dan keaslian foto. Saat dibuka tampil foto, rincian forensik, cek silang satelit, tombol triase, dan linimasa audit.",
+      "Chip AI di peta seluler tidak lagi memotong nama kota (contoh: Siaga · Malang +7).",
+    ],
+    verified: ["Uji forensik live: JPEG bermetadata Midjourney/IPTC trainedAlgorithmicMedia ditandai AI (skor 15), dan foto kamera langsung yang segar ditandai terverifikasi (skor 95)."] },
+  { v: "v3.2", title: "Tipografi editorial dan rekomendasi mitigasi terkalibrasi", at: V32_AT, commit: "214a393", tags: ["UX", "AI Proaktif", "Peta & Satelit"],
     summary: "Semua layar dirapikan agar cepat dipindai di HP dan desktop, dan algoritma mitigasi struktural kini hanya menyarankan pekerjaan sungai bila debit benar-benar tidak biasa.",
     changes: [
       "Skala tipe baru: judul 24–30 px dengan tracking rapat, judul seksi 17–18 px, teks isi 15 px dengan leading 1,55, semua angka tabular.",
