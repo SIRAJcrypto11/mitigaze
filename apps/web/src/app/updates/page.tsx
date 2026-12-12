@@ -9,7 +9,8 @@ interface Status { last_run_at: string | null; next_run_at: string | null; alarm
 interface Living { heartbeat_at: string; sources: { key: string; label: string; state: string; last_sync: string | null }[]; latest_sentinel_scene: { id: string; acquired_at: string; platform: string | null } | null }
 interface Health { status: string; checks: { name: string; ok: boolean }[] }
 
-const VERSION = "v4.1";
+const VERSION = "v4.2";
+const V42_AT = process.env.NEXT_PUBLIC_V42_AT || "2026-12-12T15:00:00+07:00";
 const V41_AT = process.env.NEXT_PUBLIC_V41_AT || "2026-12-12T14:30:00+07:00";
 const V40_AT = process.env.NEXT_PUBLIC_V40_AT || "2026-12-12T11:40:00+07:00";
 const V37_AT = process.env.NEXT_PUBLIC_V37_AT || "2026-12-12T11:05:00+07:00";
@@ -24,7 +25,16 @@ type Tag = "AI Proaktif" | "Peta & Satelit" | "UX" | "Keamanan & Role" | "Data L
 const TAG_TONE: Record<Tag, string> = { "AI Proaktif": "text-accent", "Peta & Satelit": "text-info", UX: "text-ink", "Keamanan & Role": "text-alert-ink", "Data Live": "text-ok-ink" };
 interface Release { v: string; title: string; at: string; commit: string | null; tags: Tag[]; summary: string; changes: string[]; verified: string[] }
 const RELEASES: Release[] = [
-  { v: "v4.1", title: "Aliran sungai instan & tanpa putus (vector tile CDN) + transparansi cara hitung banjir", at: V41_AT, commit: null, tags: ["Peta & Satelit", "UX", "Data Live"],
+  { v: "v4.2", title: "Legenda peta + setiap data bisa diklik ke sumber aslinya", at: V42_AT, commit: null, tags: ["Peta & Satelit", "UX", "Data Live"],
+    summary: "Tombol Legenda di peta menjelaskan setiap warna, titik, garis putus-putus, radar, dan sungai persis seperti yang tampil di peta. Semua angka, kartu, dan peringatan kini punya tautan Buka sumber asli ke penyedia resminya, berpusat di lokasi Anda.",
+    changes: [
+      "Legenda peta (tombol Legenda, tertutup secara bawaan): tingkat risiko Aman/Waspada/Siaga/Awas, rampa warna radar hujan, sungai & bantaran, lintasan Sentinel-1 SAR dan Sentinel-2 (garis putus-putus), gempa BMKG, genangan & laporan PetaBencana, laporan warga, dan Butuh bantuan; tiap kelompok bisa dinyalakan atau dimatikan langsung dari legenda.",
+      "Registri sumber tunggal (sources.ts): hanya URL resmi yang nyata, otomatis berpusat di koordinat Anda untuk Copernicus Browser, RainViewer, dan OpenStreetMap; BMKG, Open-Meteo, GloFAS, PetaBencana.id, dan Laporan warga ditautkan ke halaman resmi masing-masing.",
+      "Kartu objek peta (Sentinel, gempa, genangan, laporan) kini berlencana ikon dan tombol Buka sumber asli; metrik Hujan kini, 6 jam, Debit sungai, Elevasi, rincian skor, panel Hydro-Fusion, Peringatan, Ruang operasi, dan Tentang semuanya bertaut ke sumber.",
+      "Laporan Butuh bantuan di peta diberi cincin merah agar mudah dibedakan.",
+    ],
+    verified: ["Diuji live di 360 px dan 1280 px: Legenda terbuka rapi di atas navigasi bawah, semua tautan https berpenanda tab baru, tanpa error konsol, pelanggaran CSP, atau overflow."] },
+  { v: "v4.1", title: "Aliran sungai instan & tanpa putus (vector tile CDN) + transparansi cara hitung banjir", at: V41_AT, commit: "4f87b17", tags: ["Peta & Satelit", "UX", "Data Live"],
     summary: "Layer Aliran sungai & bantaran kini memakai vector tile OpenFreeMap (OSM) sebagai sumber utama yang selalu aktif, sehingga seluruh jalur sungai dari hulu ke laut langsung tampak saat peta dibuka atau digeser, tanpa menunggu Overpass dan tanpa potongan.",
     changes: [
       "Sungai, kanal, anak sungai, dan badan air (danau, waduk, muara) dirender dari tile CDN: garis tengah mulus, koridor bantaran, dan nama sungai berbahasa Indonesia sejak zoom 8, tanpa pemuatan per-geseran.",
@@ -171,7 +181,7 @@ export default function UpdatesPage() {
     <div className="mx-auto w-full max-w-4xl px-4 pb-10 pt-4 lg:px-8 lg:pt-8">
       <PageHead kicker="Pembaruan" title="Pembaruan" sub="Apa yang baru di MitiGaze, kapan dirilis, dan bagaimana diverifikasi di produksi." />
       <section data-testid="live-banner" className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-b border-line pb-5 sm:grid-cols-4">
-        <B k="Versi live" v={VERSION} sub={"rilis " + wib(V40_AT)} />
+        <B k="Versi live" v={VERSION} sub={"rilis " + wib(V42_AT)} />
         <B k="Pindai AI terakhir" v={st ? wib(st.last_run_at, false) : null} sub={st ? ago(st.last_run_at) + (st.last_run ? " · " + st.last_run.anomalies_detected + " anomali" : "") : ""} />
         <B k="Pindai berikutnya" v={st ? wib(st.next_run_at, false) : null} sub={st ? (st.alarm_active ? "otomatis tiap 15 mnt" : "menunggu jadwal") : ""} />
         <B k="Pipeline data live" v={pipes == null ? null : pipes + "/6"} sub={lv?.latest_sentinel_scene ? "Sentinel " + wib(lv.latest_sentinel_scene.acquired_at) : "BMKG · Open-Meteo · GloFAS · STAC · PetaBencana · AI"} />

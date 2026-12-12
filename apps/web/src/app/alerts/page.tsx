@@ -1,11 +1,13 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { MapPin, ArrowDownRight, ArrowUpRight, ExternalLink } from "lucide-react";
+import { MapPin, ArrowDownRight, ArrowUpRight, Waves, CloudRain, Droplets, Activity, LifeBuoy, Satellite, TriangleAlert } from "lucide-react";
 import { API_ORIGIN } from "@/lib/api";
-import { jc, wib, ago, PageHead, Sec, Level, AreaChips, btnPri, btnSec, type Hazards, type Area, type Lvl } from "@/lib/v3";
+import { jc, wib, ago, PageHead, Sec, Level, LevelBadge, AreaChips, btnPri, btnSec, type Hazards, type Area, type Lvl } from "@/lib/v3";
 import { SubscribePanel } from "@/components/SubscribePanel";
 import { ProactivePanel } from "@/lib/proactive";
+import { SourceLink, SourceButton } from "@/components/SourceLink";
+import { src, isHttps, featureSource, type SrcRef } from "@/lib/sources";
 
 type Live = { location: { name: string; detail: string }; risk: { score: number; level: Lvl; label: string; computed_at: string }; ai: { headline: string; actions: string[]; mode: string } };
 const FILTERS: [string, string][] = [["aktif", "Waspada ke atas"], ["semua", "Semua area"]];
@@ -24,10 +26,11 @@ export default function AlertsPage() {
   const show = (a: { lat: number; lon: number }) => { localStorage.setItem("mg:pt", JSON.stringify({ lat: a.lat, lon: a.lon })); router.push("/"); };
   const areas = (hz ? (filter === "aktif" ? hz.active : hz.areas) : []).slice(0, 30);
   const lv = live?.risk.level;
+  const pointLL = (() => { try { const s = JSON.parse(typeof window !== "undefined" ? localStorage.getItem("mg:pt") || "null" : "null"); if (s?.lat) return { lat: s.lat as number, lon: s.lon as number }; } catch {} return { lat: -6.225, lon: 106.87 }; })();
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 pb-8 pt-4 lg:px-8 lg:pt-8">
-      <PageHead kicker="Peringatan" title="Peringatan" sub="Deteksi dini AI, kondisi titik Anda, dan area aktif di Indonesia dari BMKG, Open-Meteo, GloFAS, PetaBencana, dan Copernicus Sentinel." />
+      <PageHead kicker="Peringatan" title="Peringatan" sub={<>Deteksi dini AI, kondisi titik Anda, dan area aktif di Indonesia dari <SourceLink s={src("bmkg")} className="font-normal underline" />, <SourceLink s={src("open-meteo")} className="font-normal underline" />, <SourceLink s={src("glofas")} className="font-normal underline" />, <SourceLink s={src("petabencana")} className="font-normal underline" />, dan <SourceLink s={src("copernicus-cdse")} label="Copernicus Sentinel" className="font-normal underline" />.</>} />
       {stale && <p className="mt-3 text-[13px] text-warn-ink">Mode offline. Data terakhir ditampilkan ({hz ? ago(hz.generated_at) : "—"}).</p>}
       <div className="mt-6 gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-8">
@@ -42,7 +45,8 @@ export default function AlertsPage() {
                 <p className="mt-3 text-[15px] leading-relaxed">{lv === "normal" ? "Wilayah Anda aman saat ini. " : ""}{live.ai.headline}</p>
                 <ol className="mt-2 space-y-1.5 text-[15px] leading-relaxed text-muted">{live.ai.actions.map((a, i) => <li key={a} className="flex gap-2.5"><span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-raised text-[11px] tabular-nums text-ink">{i + 1}</span>{a}</li>)}</ol>
                 {lv === "bahaya" && !safe && <div className="mt-3 flex gap-2"><button className={btnPri + " h-12 flex-1"} onClick={() => router.push("/")}>Lihat area</button><button className={btnSec + " h-12 flex-1"} onClick={() => setSafe(true)}>Saya aman</button></div>}
-                <p className="mt-3 text-[13px] text-subtle">Analisis otomatis MitiGaze · bukan peringatan resmi BMKG/BPBD</p>
+                <p className="mt-3 flex flex-wrap items-center gap-x-3 text-[13px] text-subtle" data-testid="live-sources">Sumber:<SourceLink s={src("open-meteo", pointLL)} /><SourceLink s={src("glofas", pointLL)} /><SourceLink s={src("rainviewer", pointLL)} /><SourceLink s={src("bmkg", pointLL)} /></p>
+                <p className="mt-1 text-[13px] text-subtle">Analisis otomatis MitiGaze · bukan peringatan resmi BMKG/BPBD</p>
               </div>
             )}
           </Sec>
@@ -67,9 +71,10 @@ export default function AlertsPage() {
           <Sec label="Gempa signifikan BMKG · 72 jam" id="quake-alerts" aside="M5+ atau dirasakan">
             {!hz ? <div className="skel mt-3 h-12" /> : hz.significant_quakes.length === 0 ? <p className="mt-3 text-[14px] text-muted">Tidak ada gempa M5+ atau dirasakan dalam 72 jam.</p> : (
               <ul className="mt-1 divide-y divide-line">{hz.significant_quakes.map((x) => (
-                <li key={x.id}><button onClick={() => show(x)} className="flex min-h-14 w-full items-start gap-3 py-2.5 text-left hover:bg-raised/60">
-                  <span className="w-14 shrink-0 text-[18px] font-semibold tabular-nums">M{x.magnitude.toFixed(1)}</span>
-                  <span className="min-w-0"><span className="block text-[15px]">{x.location}</span><span className="block text-[13px] text-muted">{wib(x.occurred_at)} · kedalaman {x.depth_km} km{x.felt ? " · dirasakan " + x.felt : ""}{x.tsunami ? " · " + x.tsunami.toLowerCase() : ""}</span></span></button></li>))}</ul>
+                <li key={x.id} data-testid="quake-row"><button onClick={() => show(x)} className="flex min-h-14 w-full items-start gap-3 py-2.5 text-left hover:bg-raised/60">
+                  <span className="flex w-14 shrink-0 flex-col items-start"><span className="text-[18px] font-semibold tabular-nums">M{x.magnitude.toFixed(1)}</span><span className="mt-0.5 inline-flex items-center gap-1 rounded-md bg-danger/10 px-1.5 py-0.5 text-[11px] font-semibold text-danger"><Activity className="size-3" strokeWidth={2} />Gempa</span></span>
+                  <span className="min-w-0"><span className="block text-[15px]">{x.location}</span><span className="block text-[13px] text-muted">{wib(x.occurred_at)} · kedalaman {x.depth_km} km{x.felt ? " · dirasakan " + x.felt : ""}{x.tsunami ? " · " + x.tsunami.toLowerCase() : ""}</span></span></button>
+                  <div className="flex flex-wrap gap-x-4 pb-2.5 pl-[68px] text-[13px]"><SourceLink s={featureSource("quakes", x as unknown as Record<string, unknown>, [x.lon, x.lat]).primary} label="Buka sumber asli" className="min-h-9" /><SourceLink s={featureSource("quakes", x as unknown as Record<string, unknown>, [x.lon, x.lat]).extra[0]} className="min-h-9" /></div></li>))}</ul>
             )}
           </Sec>
         </div>
@@ -79,20 +84,46 @@ export default function AlertsPage() {
   );
 }
 
+type AKind = "flood" | "rain" | "river" | "quake" | "aid" | "satellite" | "hazard";
+const KIND_META: Record<AKind, { icon: typeof Waves; label: string }> = { flood: { icon: Waves, label: "Banjir" }, rain: { icon: CloudRain, label: "Hujan" }, river: { icon: Droplets, label: "Sungai" }, quake: { icon: Activity, label: "Gempa" }, aid: { icon: LifeBuoy, label: "Butuh bantuan" }, satellite: { icon: Satellite, label: "Satelit" }, hazard: { icon: TriangleAlert, label: "Bencana" } };
+function areaKind(a: Area): AKind {
+  const k = Object.keys(a.types || {});
+  if (k.some((x) => ["banjir", "genangan", "flood"].includes(x))) return "flood";
+  if (k.some((x) => ["gempa", "earthquake"].includes(x))) return "quake";
+  if (a.river_pct != null && a.river_pct >= 85) return "river";
+  if (k.length) return "hazard";
+  return "rain";
+}
+/** Real source links for an alert area: provider deep links first, else coordinate-aware viewers chosen from the evidence the area actually carries. */
+function areaSources(a: Area): { primary: SrcRef; others: SrcRef[] } {
+  const ll = { lat: a.lat, lon: a.lon }; const deep = a.samples.map((s) => s.url).find((u) => isHttps(u));
+  const kind = areaKind(a); const hasReports = Object.keys(a.types || {}).length > 0;
+  const list: SrcRef[] = [];
+  if (hasReports) list.push(src("petabencana", ll));
+  if (a.community_48h > 0) list.push(src("warga", ll));
+  if (a.rain_past24_mm != null || a.rain_next24_mm != null) { list.push(src("open-meteo", ll)); list.push(src("rainviewer", ll)); }
+  if (a.river_pct != null) list.push(src("glofas", ll));
+  list.push(src("copernicus-browser", ll), src("osm", ll));
+  const base = kind === "flood" ? src("petabencana", ll) : kind === "river" ? src("glofas", ll) : kind === "quake" ? src("inatews", ll) : kind === "hazard" ? src("petabencana", ll) : src("open-meteo", ll);
+  const primary: SrcRef = deep ? { ...base, key: "petabencana", name: "Laporan asli", url: deep as string } : base;
+  const seen = new Set([primary.url]); return { primary, others: list.filter((s) => !seen.has(s.url) && (seen.add(s.url), true)) };
+}
 function AreaRow({ a, onShow }: { a: Area; onShow: () => void }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false); const kind = areaKind(a); const KI = KIND_META[kind].icon; const as = areaSources(a);
   return (
     <li className="py-3.5" data-testid="area-row">
       <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-start justify-between gap-3 text-left">
-        <span className="min-w-0"><span className="flex items-center gap-2 text-[16px] font-semibold tracking-[-0.01em]">{a.name}</span>
+        <span className="flex min-w-0 gap-3"><span aria-hidden data-testid="area-icon" data-kind={kind} title={KIND_META[kind].label} className={"mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg " + (a.level === "normal" ? "bg-ok/10 text-ok-ink" : a.level === "waspada" ? "bg-warn/15 text-warn-ink" : a.level === "siaga" ? "bg-alert/10 text-alert-ink" : "bg-danger/10 text-danger")}><KI className="size-[18px]" strokeWidth={1.75} /></span><span className="min-w-0"><span className="flex items-center gap-2 text-[16px] font-semibold tracking-[-0.01em]">{a.name}</span>
           <AreaChips a={a} />
-          {a.deescalated && <span className="mt-1.5 block text-[13px] text-ok-ink">Risiko menurun dari {a.deescalated.from} · {wib(a.deescalated.at)}</span>}</span>
-        <span className="shrink-0 text-right"><Level l={a.level} /><span className="block text-[13px] tabular-nums text-subtle">{a.score}/100{a.trend === "naik" ? " ↑" : a.trend === "turun" ? " ↓" : ""}</span></span>
+          {a.deescalated && <span className="mt-1.5 block text-[13px] text-ok-ink">Risiko menurun dari {a.deescalated.from} · {wib(a.deescalated.at)}</span>}</span></span>
+        <span className="shrink-0 text-right"><LevelBadge l={a.level} /><span className="block text-[13px] tabular-nums text-subtle">{a.score}/100{a.trend === "naik" ? " ↑" : a.trend === "turun" ? " ↓" : ""}</span></span>
       </button>
       {open && (
         <div className="appear mt-3 space-y-2 text-[14px]">
           <ul className="space-y-1 text-muted">{a.why.map((w) => <li key={w}>{w}</li>)}</ul>
-          {a.samples.map((s, i) => <blockquote key={i} className="rounded-lg bg-raised px-3 py-2 text-[14px]">{s.text}<span className="mt-0.5 block text-[12px] text-subtle">PetaBencana.id · {wib(s.at)}{s.url && <> · <a href={s.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline underline-offset-2">sumber<ExternalLink className="size-3" /></a></>}</span></blockquote>)}
+          {a.samples.map((s, i) => <blockquote key={i} className="rounded-lg bg-raised px-3 py-2 text-[14px]">{s.text}<span className="mt-0.5 block text-[12px] text-subtle">PetaBencana.id · {wib(s.at)}{isHttps(s.url) && <> · <a href={s.url!} target="_blank" rel="noopener noreferrer" data-testid="src-link" className="inline-flex items-center gap-0.5 font-medium text-accent underline underline-offset-2">sumber asli ↗</a></>}</span></blockquote>)}
+          <div className="rounded-xl bg-raised px-3.5 py-3" data-testid="alert-source"><p className="text-[12px] text-muted">Sumber data · {as.primary.name}</p><SourceButton s={as.primary} label="Buka sumber asli" />
+            <p className="mt-1.5 flex flex-wrap gap-x-4 text-[13px]">{as.others.map((s) => <SourceLink key={s.url} s={s} className="min-h-9" />)}</p></div>
           <button onClick={onShow} className="inline-flex h-11 items-center gap-1.5 font-medium text-accent"><MapPin className="size-4" />Lihat di peta</button>
         </div>
       )}

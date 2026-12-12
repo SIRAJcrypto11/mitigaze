@@ -1,5 +1,6 @@
 "use client";
 /** v3.4 Tentang MitiGaze: bilingual (ID/EN) institutional sheet + page, SNISHOP.COM developer attribution, honest open-data credits. */
+import { SOURCE_URLS } from "@/lib/sources";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { X, ExternalLink, ChevronDown, Radar, Camera, Satellite, WifiOff, Megaphone, LifeBuoy, ArrowRight } from "lucide-react";
@@ -42,7 +43,7 @@ const T = {
     ],
     dataKicker: "Sumber data terbuka",
     dataSub: "Data publik yang dibaca langsung. Bukan logo mitra.",
-    data: [["BMKG", "Gempa & prakiraan cuaca", "https://data.bmkg.go.id"], ["Copernicus ESA", "Citra Sentinel-1 SAR & Sentinel-2", "https://dataspace.copernicus.eu"], ["Open-Meteo & GloFAS", "Hujan, elevasi DEM, debit sungai", "https://open-meteo.com"], ["PetaBencana.id", "Laporan banjir warga (CC BY-NC-SA)", "https://petabencana.id"], ["RainViewer", "Radar hujan", "https://www.rainviewer.com"]],
+    data: [["BMKG", "Cuaca & prakiraan resmi", SOURCE_URLS.bmkg], ["BMKG InaTEWS", "Gempa bumi & potensi tsunami", SOURCE_URLS.inatews], ["Copernicus Sentinel (CDSE)", "Citra Sentinel-1 SAR & Sentinel-2", SOURCE_URLS.cdse], ["Open-Meteo", "Hujan, kelembapan tanah, elevasi DEM", SOURCE_URLS.openMeteo], ["GloFAS · Copernicus EMS", "Debit sungai & prakiraan banjir", SOURCE_URLS.glofas], ["PetaBencana.id", "Laporan banjir warga (CC BY-NC-SA)", SOURCE_URLS.petabencana], ["RainViewer", "Radar hujan", "https://www.rainviewer.com/"], ["OpenStreetMap · OpenFreeMap", "Aliran sungai & bantaran", SOURCE_URLS.osm]],
     note: "MitiGaze melengkapi, bukan menggantikan, peringatan resmi BMKG/BNPB/BPBD.",
     ctaReport: "Lapor kejadian", ctaAid: "Butuh bantuan", full: "Halaman lengkap", close: "Tutup",
   },
@@ -68,7 +69,7 @@ const T = {
     ],
     dataKicker: "Open data sources",
     dataSub: "Public data read live. Not partner logos.",
-    data: [["BMKG", "Earthquakes & weather forecasts", "https://data.bmkg.go.id"], ["Copernicus ESA", "Sentinel-1 SAR & Sentinel-2 imagery", "https://dataspace.copernicus.eu"], ["Open-Meteo & GloFAS", "Rainfall, DEM elevation, river discharge", "https://open-meteo.com"], ["PetaBencana.id", "Community flood reports (CC BY-NC-SA)", "https://petabencana.id"], ["RainViewer", "Rain radar", "https://www.rainviewer.com"]],
+    data: [["BMKG", "Official weather & forecasts", SOURCE_URLS.bmkg], ["BMKG InaTEWS", "Earthquakes & tsunami potential", SOURCE_URLS.inatews], ["Copernicus Sentinel (CDSE)", "Sentinel-1 SAR & Sentinel-2 imagery", SOURCE_URLS.cdse], ["Open-Meteo", "Rainfall, soil moisture, DEM elevation", SOURCE_URLS.openMeteo], ["GloFAS · Copernicus EMS", "River discharge & flood forecasts", SOURCE_URLS.glofas], ["PetaBencana.id", "Community flood reports (CC BY-NC-SA)", SOURCE_URLS.petabencana], ["RainViewer", "Rain radar", "https://www.rainviewer.com/"], ["OpenStreetMap · OpenFreeMap", "Rivers & floodplain corridors", SOURCE_URLS.osm]],
     note: "MitiGaze complements, and does not replace, official BMKG/BNPB/BPBD warnings.",
     ctaReport: "Report incident", ctaAid: "Need help", full: "Full page", close: "Close",
   },

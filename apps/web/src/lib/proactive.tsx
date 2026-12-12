@@ -1,7 +1,9 @@
 "use client";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ExternalLink, Loader2, BellRing, BellOff, Play, MapPin, Clock, ChevronRight } from "lucide-react";
+import { Loader2, BellRing, BellOff, Play, MapPin, Clock, ChevronRight, CloudRain, Waves, Activity, Satellite, LifeBuoy, Camera } from "lucide-react";
+import { SourceLink, SourceButton } from "@/components/SourceLink";
+import { src, sourceForGroup, resolveSource, isHttps, type SrcRef } from "./sources";
 import { Drawer } from "./photo";
 import { j, wib, ago, Sec, btnPri, btnSec } from "./v3";
 
@@ -149,13 +151,23 @@ function signalLine(a: Advisory) {
   const uniq = [...new Set(out)];
   return idn(uniq.slice(0, 2).join(" · ") || (a.headline.split(" — ")[1] || a.headline));
 }
+const GROUP_ICON: Record<string, typeof Waves> = { meteorologi: CloudRain, hidrologi: Waves, seismik: Activity, satelit: Satellite, lapangan: LifeBuoy, warga: Camera };
+const GROUP_LABEL: Record<string, string> = { meteorologi: "Hujan", hidrologi: "Sungai", seismik: "Gempa", satelit: "Satelit", lapangan: "Laporan", warga: "Warga" };
+const topGroup = (a: Advisory) => (a.evidence_sources.find((e) => e.triggered) || a.evidence_sources[0])?.group || "meteorologi";
+/** Real source for one evidence line: the provider's own URL when the API gave one, else the coordinate-aware official viewer for that group. */
+function evidenceSource(e: Evidence, a: Advisory): SrcRef | null {
+  const ll = { lat: a.lat, lon: a.lon }; const base = sourceForGroup(e.group, ll) ?? resolveSource(e.source, ll);
+  if (isHttps(e.url)) return { ...(base ?? src("osm", ll)), name: base?.name ?? e.source, url: e.url as string };
+  return base;
+}
+function advisorySource(a: Advisory): SrcRef { const ev = a.evidence_sources.filter((e) => e.triggered); for (const e of [...ev, ...a.evidence_sources]) { const s = evidenceSource(e, a); if (s && (isHttps(e.url) || e === ev[0])) return s; } return evidenceSource(a.evidence_sources[0], a) ?? src("bmkg"); }
 function AdvRow({ a, onOpen, first }: { a: Advisory; onOpen: (a: Advisory) => void; first?: boolean }) {
   const isNew = a.status === "baru" || a.status === "eskalasi";
   return (
     <li id={"pa-" + a.id} data-testid="proactive-advisory">
       <button onClick={() => onOpen(a)} className="motion press group block w-full rounded-[14px] bg-surface px-4 py-3.5 text-left ring-1 ring-inset ring-line hover:bg-raised/50 hover:ring-ink/15 lg:px-5" data-testid="advisory-preview" data-tour={first ? "alerts-advisory" : undefined}>
         <span className="flex items-start justify-between gap-3">
-          <span className="min-w-0 truncate text-[17px] font-semibold leading-snug tracking-[-0.015em]">{a.region_name}{a.province && <span className="font-normal text-muted max-sm:hidden">, {a.province}</span>}</span>
+          <span className="flex min-w-0 items-center gap-2.5"><span aria-hidden data-testid="adv-icon" data-kind={topGroup(a)} title={GROUP_LABEL[topGroup(a)]} className={"flex size-8 shrink-0 items-center justify-center rounded-lg " + SEV_PILL[a.severity]}>{(() => { const I = GROUP_ICON[topGroup(a)] || CloudRain; return <I className="size-4" strokeWidth={1.75} />; })()}</span><span className="min-w-0 truncate text-[17px] font-semibold leading-snug tracking-[-0.015em]">{a.region_name}{a.province && <span className="font-normal text-muted max-sm:hidden">, {a.province}</span>}</span></span>
           <span className={"inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] font-medium tabular-nums " + SEV_PILL[a.severity]} data-testid="score-pill"><span aria-hidden className={"size-1.5 rounded-full " + SEV_DOT[a.severity]} />{a.confidence_score}/100 · {sevLabel(a.severity)}</span>
         </span>
         <span className="mt-1 block text-[15px] leading-snug text-ink/85 [text-wrap:pretty]" data-testid="advisory-signal">{signalLine(a)}</span>
@@ -178,6 +190,7 @@ export function AdvisoryDetail({ a, onClose, onShow }: { a: Advisory | null; onC
       footer={<div className="flex gap-2">{onShow && <button onClick={() => { onShow(a); onClose(); }} className={btnPri + " h-12 flex-1"} data-testid="detail-focus"><MapPin className="size-4" />Fokus di peta</button>}<button onClick={onClose} className={btnSec + " h-12 px-5"} data-testid="detail-close">Tutup</button></div>}>
       <p className="text-[15px] leading-relaxed text-muted">{idn(a.headline.split(" — ").slice(1).join(" — ") || a.headline)}</p>
       <p className="mt-1.5 text-[13px] font-medium text-ink/80">{a.corroboration}</p>
+      <div className="mt-3 rounded-xl bg-raised px-3.5 py-3" data-testid="advisory-source"><p className="text-[12px] text-muted">Sumber data · {advisorySource(a).name}</p><SourceButton s={advisorySource(a)} label="Buka sumber asli" /></div>
       <section className="mt-5" data-testid="detail-guidance">
         <h3 className="text-[16px] font-semibold tracking-[-0.01em]">Langkah pencegahan</h3>
         <ul className="mt-2 space-y-2 text-[15px] leading-relaxed">{a.preventive_action.split(/(?<=[.!?])\s+/).filter(Boolean).map((t) => <li key={t} className="flex gap-2.5"><span aria-hidden className="mt-2.5 size-1.5 shrink-0 rounded-full bg-accent" />{t}</li>)}</ul>
@@ -195,7 +208,7 @@ export function AdvisoryDetail({ a, onClose, onShow }: { a: Advisory | null; onC
             <li key={r.key} className="rounded-lg bg-raised px-3.5 py-3" data-testid="struct-rec"><p className="flex items-start justify-between gap-2 text-[15px] font-semibold leading-snug">{r.title}<span className={"shrink-0 text-[12px] font-medium " + (r.priority === "segera" ? "text-alert-ink" : "text-subtle")}>{PRI[r.priority] || "Jangka menengah"}</span></p>
               <p className="mt-1 text-[14px] leading-snug">{r.action}</p><p className="mt-1 text-[13px] leading-snug text-muted tabular-nums">Bukti: {idn(r.evidence)}</p></li>))}</ol>
         )}
-        <p className="mt-2 text-[12px] text-subtle">Copernicus DEM GLO-90 · GloFAS 365 hari · Open-Meteo 7 hari. Indikatif untuk perencanaan, bukan kajian teknis.</p>
+        <p className="mt-2 text-[12px] text-subtle"><SourceLink s={src("open-meteo-elevation", { lat: a.lat, lon: a.lon })} label="Copernicus DEM GLO-90" className="font-normal" /> · <SourceLink s={src("glofas", { lat: a.lat, lon: a.lon })} label="GloFAS 365 hari" className="font-normal" /> · <SourceLink s={src("open-meteo", { lat: a.lat, lon: a.lon })} label="Open-Meteo 7 hari" className="font-normal" />. Indikatif untuk perencanaan, bukan kajian teknis.</p>
       </section>
       <section className="mt-6" data-testid="proactive-evidence">
         <h3 className="text-[16px] font-semibold tracking-[-0.01em]">Sumber & bukti data · {a.evidence_sources.length}</h3>
@@ -203,7 +216,7 @@ export function AdvisoryDetail({ a, onClose, onShow }: { a: Advisory | null; onC
           <li key={i} className="py-3">
             <p className="flex items-start justify-between gap-3"><span className={"inline-flex min-w-0 items-center gap-1.5 " + (e.triggered ? "font-medium text-ink" : "text-muted")}><span aria-hidden className={"size-1.5 shrink-0 rounded-full " + (e.triggered ? "bg-accent" : "bg-line")} />{e.source}</span><span className="shrink-0 text-[12px] tabular-nums text-subtle">{e.observed_at ? wib(e.observed_at) : "—"}</span></p>
             <p className="mt-0.5 text-[13px] text-muted">{e.metric}</p><p className="mt-0.5 tabular-nums">{idn(e.value)}</p>
-            {e.url && <a href={e.url} target="_blank" rel="noreferrer" className="mt-0.5 inline-flex h-9 items-center gap-1 text-[13px] font-medium text-accent underline-offset-2 hover:underline">Buka sumber<ExternalLink className="size-3.5" /></a>}
+            <SourceLink s={evidenceSource(e, a)} label="Buka sumber asli" className="mt-0.5 h-9 text-[13px]" />
           </li>))}</ul>
       </section>
       <p className="mt-4 text-[12px] tabular-nums text-subtle">Terdeteksi {wib(a.created_at)} · diperbarui {wib(a.updated_at)}{a.notified_at ? " · notifikasi " + wib(a.notified_at) : ""} · bukan pengganti peringatan resmi BMKG/BNPB/BPBD.</p>

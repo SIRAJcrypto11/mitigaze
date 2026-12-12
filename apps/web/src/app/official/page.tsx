@@ -7,6 +7,8 @@ import { PhotoBadge, PhotoForensics, useReportPhoto } from "@/lib/photo";
 import { useApp, RANK } from "@/lib/store";
 import { Publish } from "@/components/PublishAlert";
 import { ProactiveRunLog } from "@/lib/proactive";
+import { SourceLink, SourceBadge } from "@/components/SourceLink";
+import { src, type SourceKey } from "@/lib/sources";
 import { j, wib, ago, PageHead, Sec, Level, AreaChips, CrossView, TYPE_LABEL, ROLE_LABEL, aidPill, btnPri, btnSec, type Rep, type Hazards, type Brief, type Cross } from "@/lib/v3";
 
 interface Health { status: string; checks: { name: string; ok: boolean; latency_ms: number; detail?: unknown; error?: string }[]; time: string }
@@ -48,13 +50,13 @@ function Ops({ role, name }: { role: string; name: string | null }) {
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pb-8 pt-4 lg:px-8 lg:pt-8">
       <PageHead kicker={"Ruang operasi · " + ROLE_LABEL[role]} title="Ruang operasi" sub={(name || ROLE_LABEL[role]) + ". Laporan warga, area aktif, kesehatan sumber data, dan jejak audit dalam satu layar."}
-        aside={<div className="flex items-center gap-2"><Link href="/updates" className="h-11 px-2 text-[13px] leading-[44px] text-muted underline underline-offset-4">Pembaruan v4.1</Link><button onClick={loadAll} className={btnSec} aria-label="Muat ulang"><RefreshCw className="size-4" />Muat ulang</button></div>} />
+        aside={<div className="flex items-center gap-2"><Link href="/updates" className="h-11 px-2 text-[13px] leading-[44px] text-muted underline underline-offset-4">Pembaruan v4.2</Link><button onClick={loadAll} className={btnSec} aria-label="Muat ulang"><RefreshCw className="size-4" />Muat ulang</button></div>} />
       <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-b border-line pb-5 sm:grid-cols-4 lg:grid-cols-6" data-testid="stats">
         <Tile k="Area Waspada+" v={hz ? hz.active.length : null} />
         <Tile k="Laporan terbuka" v={reps ? open : null} />
         <Tile k="Terverifikasi" v={reps ? (counts.verified || 0) + (counts.resolved || 0) : null} />
-        <Tile k="PetaBencana 48 jam" v={hz ? hz.petabencana_48h : null} />
-        <Tile k="Gempa 72 jam" v={hz ? hz.quakes_72h.length : null} />
+        <Tile k="PetaBencana 48 jam" v={hz ? hz.petabencana_48h : null} s={src("petabencana")} />
+        <Tile k="Gempa 72 jam" v={hz ? hz.quakes_72h.length : null} s={src("inatews")} />
         <Tile k="Sumber sehat" v={health ? health.checks.filter((c) => c.ok).length + "/" + health.checks.length : null} />
       </dl>
       <div className="mt-6 grid gap-10 lg:grid-cols-[minmax(0,1fr)_380px]">
@@ -66,7 +68,7 @@ function Ops({ role, name }: { role: string; name: string | null }) {
                 <ul className="mt-2 space-y-1.5 text-[15px] leading-relaxed text-muted">{brief.focus.map((f) => <li key={f}>{f}</li>)}</ul>
                 <p className="mt-4 text-[14px] font-semibold">Tindakan</p>
                 <ol className="mt-1.5 space-y-1.5 text-[15px] leading-relaxed">{brief.actions.map((a, i) => <li key={a} className="flex gap-2.5"><span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-raised text-[11px] tabular-nums">{i + 1}</span>{a}</li>)}</ol>
-                <p className="mt-2 text-[11px] text-subtle">Hanya dari data live (PetaBencana, Open-Meteo, GloFAS, BMKG). Tanpa data pribadi.</p>
+                <p className="mt-2 text-[11px] text-subtle">Hanya dari data live (<SourceLink s={src("petabencana")} className="font-normal" />, <SourceLink s={src("open-meteo")} className="font-normal" />, <SourceLink s={src("glofas")} className="font-normal" />, <SourceLink s={src("inatews")} label="BMKG" className="font-normal" />). Tanpa data pribadi.</p>
               </div>
             )}
           </Sec>
@@ -86,7 +88,7 @@ function Ops({ role, name }: { role: string; name: string | null }) {
         <div className="space-y-8">
           <Sec label="Sistem hidup · sumber data" id="health-panel" tour="ops-ai" aside={health ? (health.status === "ok" ? "semua normal" : health.status) : undefined}>
             {!health ? <div className="skel mt-3 h-40" /> : <table className="mt-1 w-full text-[13px]"><tbody className="divide-y divide-line">{health.checks.map((c) => (
-              <tr key={c.name}><td className="py-2"><span className="inline-flex items-center gap-2"><span className={"size-2 rounded-full " + (c.ok ? "bg-ok" : "bg-danger")} />{CHECK[c.name] || c.name}</span></td><td className="max-w-[150px] truncate py-2 text-[12px] text-muted" title={String(c.detail ?? c.error ?? "")}>{c.ok ? String(c.detail ?? "ok").replace(/T(\d\d:\d\d).*$/, " $1 UTC") : c.error}</td><td className="py-2 text-right font-mono tabular-nums text-subtle">{c.latency_ms}ms</td></tr>))}</tbody></table>}
+              <tr key={c.name}><td className="py-2"><span className="inline-flex items-center gap-2"><span className={"size-2 rounded-full " + (c.ok ? "bg-ok" : "bg-danger")} />{CHECK_SRC[c.name] ? <SourceLink s={src(CHECK_SRC[c.name])} label={CHECK[c.name] || c.name} className="font-normal text-ink underline" testId="health-src" /> : (CHECK[c.name] || c.name)}</span></td><td className="max-w-[150px] truncate py-2 text-[12px] text-muted" title={String(c.detail ?? c.error ?? "")}>{c.ok ? String(c.detail ?? "ok").replace(/T(\d\d:\d\d).*$/, " $1 UTC") : c.error}</td><td className="py-2 text-right font-mono tabular-nums text-subtle">{c.latency_ms}ms</td></tr>))}</tbody></table>}
           </Sec>
           {adm && ov && (
             <Sec label={role === "owner" ? "Ringkasan owner" : "Ringkasan admin"} id="owner-overview">
@@ -109,7 +111,8 @@ function Ops({ role, name }: { role: string; name: string | null }) {
   );
 }
 
-function Tile({ k, v }: { k: string; v: number | string | null }) { return <div><dt className="text-[13px] text-muted">{k}</dt><dd className="mt-0.5 text-[26px] font-semibold leading-tight tracking-[-0.02em] tabular-nums">{v === null ? <span className="skel inline-block h-6 w-10" /> : v}</dd></div>; }
+function Tile({ k, v, s }: { k: string; v: number | string | null; s?: ReturnType<typeof src> }) { return <div><dt className="text-[13px] text-muted">{k}</dt><dd className="mt-0.5 text-[26px] font-semibold leading-tight tracking-[-0.02em] tabular-nums">{v === null ? <span className="skel inline-block h-6 w-10" /> : v}</dd>{s && <dd><SourceBadge s={s} /></dd>}</div>; }
+const CHECK_SRC: Record<string, SourceKey> = { bmkg: "inatews", cdse_stac: "copernicus-cdse", open_meteo: "open-meteo", glofas: "glofas", petabencana: "petabencana" };
 
 function RepRow({ r, role, onDone }: { r: Rep; role: string; onDone: () => void }) {
   const { toast } = useApp(); const rk = RANK[role as keyof typeof RANK];
@@ -147,7 +150,8 @@ function RepRow({ r, role, onDone }: { r: Rep; role: string; onDone: () => void 
               {r.photo_auth_signals && <div className="mt-3"><PhotoForensics s={r.photo_auth_signals} /></div>}
             </section>
           )}
-          <section><h4 className="mb-1.5 text-[14px] font-semibold">Cek silang satelit & data</h4>{cross ? <CrossView c={cross} /> : <p className="text-[13px] text-muted">Belum dicek.</p>}</section>
+          <section><h4 className="mb-1.5 text-[14px] font-semibold">Cek silang satelit & data</h4>{cross ? <CrossView c={cross} /> : <p className="text-[13px] text-muted">Belum dicek.</p>}
+            <p className="mt-2 flex flex-wrap items-center gap-x-4 text-[13px]" data-testid="report-sources"><span className="text-[12px] text-muted">Sumber asli:</span>{(["copernicus-browser", "rainviewer", "osm", "inatews", "petabencana"] as SourceKey[]).map((k) => <SourceLink key={k} s={src(k, { lat: r.lat, lon: r.lon })} className="min-h-9" />)}</p></section>
           <div className="flex flex-wrap gap-2">
             <button onClick={recheck} disabled={!!busy} className={btnSec + " h-11 px-3"} data-action="crosscheck">{busy === "cross" ? <Loader2 className="size-4 animate-spin" /> : <Satellite className="size-4" />}Cek ulang satelit</button>
             {rk >= RANK.volunteer && r.status === "pending" && B("confirm", "Konfirmasi lapangan", rk === RANK.volunteer)}

@@ -53,6 +53,11 @@ export function Sec({ label, aside, children, className = "", id, tour }: { labe
 export function Level({ l, className = "" }: { l: Lvl; className?: string }) {
   return <span className={"inline-flex items-center gap-1.5 text-[13px] font-medium " + LV_TXT[l] + " " + className}><span aria-hidden className={"size-2 rounded-full " + LV_DOT[l]} />{LV_LABEL[l]}</span>;
 }
+const LV_BADGE: Record<Lvl, string> = { normal: "bg-ok/10 text-ok-ink", waspada: "bg-warn/15 text-warn-ink", siaga: "bg-alert/10 text-alert-ink", bahaya: "bg-danger/10 text-danger" };
+/** Severity badge (pill): colour + text, never colour alone. */
+export function LevelBadge({ l, className = "" }: { l: Lvl; className?: string }) {
+  return <span data-testid="level-badge" className={"inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[12px] font-semibold " + LV_BADGE[l] + " " + className}><span aria-hidden className={"size-2 rounded-full " + LV_DOT[l]} />{LV_LABEL[l]}</span>;
+}
 export function Num({ v, u, k }: { v: ReactNode; u?: string; k: string }) {
   return <div className="min-w-0"><dt className="text-[12px] text-muted">{k}</dt><dd className="font-mono text-[22px] font-medium leading-tight tabular-nums">{v}{u && <span className="ml-1 text-[12px] text-subtle">{u}</span>}</dd></div>;
 }

@@ -2,6 +2,7 @@
 import type * as GeoJSON from "geojson";
 import { memo, useEffect, useRef } from "react";
 import type { Map as MLMap, GeoJSONSource, StyleSpecification } from "maplibre-gl";
+import { MC } from "@/lib/mapColors";
 
 export type Basemap = "terang" | "satelit" | "s2";
 export type Overlay = "radar" | "sentinel" | "quakes" | "floods" | "reports" | "rivers";
@@ -33,27 +34,29 @@ const STYLE: StyleSpecification = {
     { id: "eox", type: "raster", source: "eox", layout: { visibility: "none" } },
     { id: "labels", type: "raster", source: "labels", layout: { visibility: "none" } },
     // v4.1 river network: OpenFreeMap vector tiles (OSM waterway/water) are the PRIMARY, always-on source. CDN-cached tiles are continuous across tile borders: no per-viewport Overpass fetch, no clipping.
-    { id: "mitigaze-water-body-fill", type: "fill", source: "ofm", "source-layer": "water", minzoom: 7, filter: ["in", ["get", "class"], ["literal", ["river", "lake", "canal", "reservoir"]]], layout: { visibility: "visible" }, paint: { "fill-color": "#38bdf8", "fill-opacity": ["interpolate", ["linear"], ["zoom"], 7, 0.18, 12, 0.3, 16, 0.38] } },
+    { id: "mitigaze-water-body-fill", type: "fill", source: "ofm", "source-layer": "water", minzoom: 7, filter: ["in", ["get", "class"], ["literal", ["river", "lake", "canal", "reservoir"]]], layout: { visibility: "visible" }, paint: { "fill-color": MC.waterFill, "fill-opacity": ["interpolate", ["linear"], ["zoom"], 7, 0.18, 12, 0.3, 16, 0.38] } },
     { id: "mitigaze-rivers-corridor", type: "line", source: "ofm", "source-layer": "waterway", minzoom: 8, filter: ["in", ["get", "class"], ["literal", ["river", "canal", "stream", "drain"]]], layout: { "line-cap": "round", "line-join": "round", visibility: "visible" },
-      paint: { "line-color": "rgba(14, 165, 233, 0.24)", "line-blur": 2.5, "line-width": ["interpolate", ["exponential", 1.4], ["zoom"], 8, ["match", ["get", "class"], ["river", "canal"], 7, 3], 12, ["match", ["get", "class"], ["river", "canal"], 18, 9], 15, ["match", ["get", "class"], ["river", "canal"], 34, 18], 18, ["match", ["get", "class"], ["river", "canal"], 72, 36]] } },
+      paint: { "line-color": MC.riverGlow, "line-blur": 2.5, "line-width": ["interpolate", ["exponential", 1.4], ["zoom"], 8, ["match", ["get", "class"], ["river", "canal"], 7, 3], 12, ["match", ["get", "class"], ["river", "canal"], 18, 9], 15, ["match", ["get", "class"], ["river", "canal"], 34, 18], 18, ["match", ["get", "class"], ["river", "canal"], 72, 36]] } },
     { id: "mitigaze-rivers-centerline", type: "line", source: "ofm", "source-layer": "waterway", minzoom: 8, filter: ["in", ["get", "class"], ["literal", ["river", "canal", "stream", "drain"]]], layout: { "line-cap": "round", "line-join": "round", visibility: "visible" },
-      paint: { "line-color": "#0ea5e9", "line-opacity": ["match", ["get", "class"], ["river", "canal"], 1, 0.9], "line-width": ["interpolate", ["exponential", 1.3], ["zoom"], 8, ["match", ["get", "class"], ["river", "canal"], 1.8, 0.8], 12, ["match", ["get", "class"], ["river", "canal"], 3.2, 1.6], 15, ["match", ["get", "class"], ["river", "canal"], 5, 2.8], 18, ["match", ["get", "class"], ["river", "canal"], 9, 5]] } },
-    { id: "mitigaze-rivers-ditch", type: "line", source: "ofm", "source-layer": "waterway", minzoom: 13, filter: ["==", ["get", "class"], "ditch"], layout: { "line-cap": "round", "line-join": "round", visibility: "visible" }, paint: { "line-color": "#38bdf8", "line-opacity": 0.75, "line-width": ["interpolate", ["linear"], ["zoom"], 13, 0.7, 16, 1.6, 18, 3] } },
+      paint: { "line-color": MC.riverLine, "line-opacity": ["match", ["get", "class"], ["river", "canal"], 1, 0.9], "line-width": ["interpolate", ["exponential", 1.3], ["zoom"], 8, ["match", ["get", "class"], ["river", "canal"], 1.8, 0.8], 12, ["match", ["get", "class"], ["river", "canal"], 3.2, 1.6], 15, ["match", ["get", "class"], ["river", "canal"], 5, 2.8], 18, ["match", ["get", "class"], ["river", "canal"], 9, 5]] } },
+    { id: "mitigaze-rivers-ditch", type: "line", source: "ofm", "source-layer": "waterway", minzoom: 13, filter: ["==", ["get", "class"], "ditch"], layout: { "line-cap": "round", "line-join": "round", visibility: "visible" }, paint: { "line-color": MC.riverLineSat, "line-opacity": 0.75, "line-width": ["interpolate", ["linear"], ["zoom"], 13, 0.7, 16, 1.6, 18, 3] } },
     { id: "mitigaze-rivers-label", type: "symbol", source: "ofm", "source-layer": "waterway", minzoom: 11, filter: ["all", ["in", ["get", "class"], ["literal", ["river", "canal", "stream"]]], ["any", ["has", "name:id"], ["has", "name"]]], layout: { visibility: "visible", "symbol-placement": "line", "text-field": ["coalesce", ["get", "name:id"], ["get", "name"]], "text-font": ["Open Sans Semibold"], "text-size": ["interpolate", ["linear"], ["zoom"], 11, 11, 16, 14], "text-letter-spacing": 0.04, "symbol-spacing": 240, "text-max-angle": 80, "text-padding": 4 }, paint: { "text-color": "#ffffff", "text-halo-color": "#0c4a6e", "text-halo-width": 1.8 } },
     { id: "mitigaze-water-label", type: "symbol", source: "ofm", "source-layer": "water_name", minzoom: 10, filter: ["any", ["has", "name:id"], ["has", "name"]], layout: { visibility: "visible", "text-field": ["coalesce", ["get", "name:id"], ["get", "name"]], "text-font": ["Open Sans Semibold"], "text-size": ["interpolate", ["linear"], ["zoom"], 10, 11, 16, 14], "text-max-width": 7, "text-padding": 4 }, paint: { "text-color": "#ffffff", "text-halo-color": "#0c4a6e", "text-halo-width": 1.8 } },
-    { id: "sentinel-fill", type: "fill", source: "sentinel", paint: { "fill-color": ["match", ["get", "mission"], "S1", "#0F766E", "#B45309"], "fill-opacity": ["case", ["boolean", ["feature-state", "sel"], false], 0.2, 0] } },
-    { id: "sentinel-line", type: "line", source: "sentinel", paint: { "line-color": ["match", ["get", "mission"], "S1", "#0F766E", "#B45309"], "line-width": ["case", ["==", ["get", "mission"], "S1"], 1.5, 0.75], "line-opacity": ["case", ["==", ["get", "mission"], "S1"], 0.9, 0.45], "line-dasharray": [3, 2] } },
-    { id: "floods-fill", type: "fill", source: "floods", paint: { "fill-color": "#1D4ED8", "fill-opacity": 0.35 } },
-    { id: "floods-line", type: "line", source: "floods", paint: { "line-color": "#1D4ED8", "line-width": 1.5 } },
-    { id: "reports-pt", type: "circle", source: "reports", paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 3.5, 12, 7], "circle-color": ["match", ["get", "source"], "PetaBencana.id", "#1D4ED8", "#0F766E"], "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 1.5 } },
-    { id: "quakes-halo", type: "circle", source: "quakes", paint: { "circle-radius": ["interpolate", ["linear"], ["get", "magnitude"], 3, 6, 5, 14, 7, 30], "circle-color": "#DC2626", "circle-opacity": 0.14 } },
-    { id: "quakes-pt", type: "circle", source: "quakes", paint: { "circle-radius": ["interpolate", ["linear"], ["get", "magnitude"], 3, 3, 5, 5, 7, 8], "circle-color": "#DC2626", "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 1.5 } },
-    { id: "point-halo", type: "circle", source: "point", paint: { "circle-radius": 18, "circle-color": "#0F172A", "circle-opacity": 0.12 } },
-    { id: "point-dot", type: "circle", source: "point", paint: { "circle-radius": 6, "circle-color": "#0F172A", "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 2.5 } },
+    { id: "sentinel-fill", type: "fill", source: "sentinel", paint: { "fill-color": ["match", ["get", "mission"], "S1", MC.s1, MC.s2], "fill-opacity": ["case", ["boolean", ["feature-state", "sel"], false], 0.2, 0] } },
+    { id: "sentinel-line", type: "line", source: "sentinel", paint: { "line-color": ["match", ["get", "mission"], "S1", MC.s1, MC.s2], "line-width": ["case", ["==", ["get", "mission"], "S1"], 1.5, 0.75], "line-opacity": ["case", ["==", ["get", "mission"], "S1"], 0.9, 0.45], "line-dasharray": [3, 2] } },
+    { id: "floods-fill", type: "fill", source: "floods", paint: { "fill-color": MC.flood, "fill-opacity": 0.35 } },
+    { id: "floods-line", type: "line", source: "floods", paint: { "line-color": MC.flood, "line-width": 1.5 } },
+    { id: "reports-pt", type: "circle", source: "reports", paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 3.5, 12, 7], "circle-color": ["match", ["get", "source"], "PetaBencana.id", MC.reportPB, MC.reportCommunity], "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 1.5 } },
+    // v4.2: citizen "Butuh bantuan" requests get a red ring so the legend symbol is unambiguous
+    { id: "reports-aid", type: "circle", source: "reports", filter: ["==", ["get", "report_kind"], "aid"], paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 4, 5.5, 12, 9], "circle-color": MC.reportCommunity, "circle-stroke-color": MC.aidRing, "circle-stroke-width": 3 } },
+    { id: "quakes-halo", type: "circle", source: "quakes", paint: { "circle-radius": ["interpolate", ["linear"], ["get", "magnitude"], 3, 6, 5, 14, 7, 30], "circle-color": MC.quake, "circle-opacity": 0.14 } },
+    { id: "quakes-pt", type: "circle", source: "quakes", paint: { "circle-radius": ["interpolate", ["linear"], ["get", "magnitude"], 3, 3, 5, 5, 7, 8], "circle-color": MC.quake, "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 1.5 } },
+    { id: "point-halo", type: "circle", source: "point", paint: { "circle-radius": 18, "circle-color": MC.point, "circle-opacity": 0.12 } },
+    { id: "point-dot", type: "circle", source: "point", paint: { "circle-radius": 6, "circle-color": MC.point, "circle-stroke-color": "#FFFFFF", "circle-stroke-width": 2.5 } },
   ],
 };
-const INTERACTIVE = ["quakes-pt", "reports-pt", "floods-fill", "sentinel-fill"];
-const OVL: Record<Overlay, string[]> = { radar: ["radar"], sentinel: ["sentinel-fill", "sentinel-line"], quakes: ["quakes-halo", "quakes-pt"], floods: ["floods-fill", "floods-line"], reports: ["reports-pt"], rivers: ["mitigaze-water-body-fill", "mitigaze-rivers-corridor", "mitigaze-rivers-centerline", "mitigaze-rivers-ditch", "mitigaze-rivers-label", "mitigaze-water-label"] };
+const INTERACTIVE = ["quakes-pt", "reports-aid", "reports-pt", "floods-fill", "sentinel-fill"];
+const OVL: Record<Overlay, string[]> = { radar: ["radar"], sentinel: ["sentinel-fill", "sentinel-line"], quakes: ["quakes-halo", "quakes-pt"], floods: ["floods-fill", "floods-line"], reports: ["reports-pt", "reports-aid"], rivers: ["mitigaze-water-body-fill", "mitigaze-rivers-corridor", "mitigaze-rivers-centerline", "mitigaze-rivers-ditch", "mitigaze-rivers-label", "mitigaze-water-label"] };
 
 function LiveMapImpl(p: Props) {
   const el = useRef<HTMLDivElement>(null);
@@ -106,8 +109,8 @@ function LiveMapImpl(p: Props) {
     }
     (Object.keys(OVL) as Overlay[]).forEach((k) => OVL[k].forEach((id) => vis(id, c.overlays[k])));
     const sat = c.basemap !== "terang";
-    if (map.getLayer("mitigaze-rivers-centerline")) map.setPaintProperty("mitigaze-rivers-centerline", "line-color", sat ? "#38bdf8" : "#0284c7");
-    if (map.getLayer("mitigaze-water-body-fill")) map.setPaintProperty("mitigaze-water-body-fill", "fill-color", sat ? "#7dd3fc" : "#38bdf8");
+    if (map.getLayer("mitigaze-rivers-centerline")) map.setPaintProperty("mitigaze-rivers-centerline", "line-color", sat ? MC.riverLineSat : MC.riverLineLight);
+    if (map.getLayer("mitigaze-water-body-fill")) map.setPaintProperty("mitigaze-water-body-fill", "fill-color", sat ? MC.waterFillSat : MC.waterFill);
     for (const id of ["mitigaze-rivers-label", "mitigaze-water-label"]) if (map.getLayer(id)) { map.setPaintProperty(id, "text-color", sat ? "#e0f2fe" : "#075985"); map.setPaintProperty(id, "text-halo-color", sat ? "#0c4a6e" : "#ffffff"); }
   };
 
