@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Sparkles, ShieldCheck, Siren, TrendingUp, TrendingDown, Minus, X, MapPin, Radio } from "lucide-react";
 import { api, timeAgo, LEVEL_LABEL, type Level } from "@/lib/api";
+import { visibleInterval } from "@/lib/cache";
 import { SW } from "./ui";
 
 export interface AiFactor { key: string; label: string; weight: number; value: number; contribution: number; note: string }
@@ -78,14 +79,14 @@ export function AIInsightCard({ ai, compact = false, testId = "ai-insight" }: { 
   );
 }
 
-export function useLiving(intervalMs = 60000) {
+export function useLiving(intervalMs = 5 * 60_000) {
   const [s, setS] = useState<{ data: LivingStatus | null; stale: boolean; at: number | null }>({ data: null, stale: false, at: null });
   useEffect(() => {
     let alive = true;
     const load = () => api<LivingStatus>("/api/v1/living/status").then(({ data, stale }) => alive && setS({ data, stale, at: Date.now() })).catch(() => undefined);
     load();
-    const t = setInterval(load, intervalMs);
-    return () => { alive = false; clearInterval(t); };
+    const stop = visibleInterval(load, intervalMs); // v4.3: paused while the tab is hidden
+    return () => { alive = false; stop(); };
   }, [intervalMs]);
   return s;
 }

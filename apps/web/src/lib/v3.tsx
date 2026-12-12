@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
 import { API_ORIGIN, getToken } from "./api";
+import { cachedLoad, ttlForPath, invalidateAfterWrite } from "./cache";
 
 export type Lvl = "normal" | "waspada" | "siaga" | "bahaya";
 export const LV_LABEL: Record<Lvl, string> = { normal: "Normal", waspada: "Waspada", siaga: "Siaga", bahaya: "Bahaya" };
@@ -10,18 +11,25 @@ export const LV_RULE: Record<Lvl, string> = { normal: "border-ok", waspada: "bor
 export const ROLE_LABEL: Record<string, string> = { public: "Tamu", citizen: "Warga", volunteer: "Relawan", official: "Petugas BPBD", admin: "Admin BPBD", owner: "Owner" };
 export const TYPE_LABEL: Record<string, string> = { banjir: "Banjir", genangan: "Genangan", longsor: "Longsor", gempa: "Gempa", pohon_tumbang: "Pohon tumbang", jalan_putus: "Jalan putus", lainnya: "Lainnya", flood: "Banjir", wind: "Angin kencang", earthquake: "Gempa", haze: "Kabut asap", volcano: "Gunung api", fire: "Kebakaran" };
 
-export async function j<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+export async function j<T>(path: string, init: RequestInit & { json?: unknown; force?: boolean } = {}): Promise<T> {
+  const ttl = !init.method || init.method === "GET" ? ttlForPath(path) : 0;
+  // v4.3: public read-only endpoints go through the shared cache (one Worker call per TTL, in-flight de-duplicated); pass { force: true } to bypass.
+  if (ttl > 0) return cachedLoad<T>(API_ORIGIN + path, () => jFetch<T>(path, init), { ttlMs: ttl, force: init.force });
+  return jFetch<T>(path, init);
+}
+async function jFetch<T>(path: string, init: RequestInit & { json?: unknown; force?: boolean } = {}): Promise<T> {
   const h: Record<string, string> = { Accept: "application/json" }; const t = getToken(); if (t) h.Authorization = "Bearer " + t;
   if (init.json !== undefined) h["Content-Type"] = "application/json";
   const r = await fetch(API_ORIGIN + path, { ...init, headers: h, body: init.json !== undefined ? JSON.stringify(init.json) : init.body, cache: "no-store" });
   const b = await r.json().catch(() => null);
   if (!r.ok) throw new Error((b && (b.detail || b.message)) || "Terjadi kesalahan. Coba lagi nanti.");
+  if (init.method && init.method !== "GET") invalidateAfterWrite();
   try { if (!init.method || init.method === "GET") { localStorage.setItem("mg:c:" + path, JSON.stringify(b)); localStorage.setItem("mg:last-sync", new Date().toISOString()); } } catch {}
   return b as T;
 }
 /** GET with last-known-good fallback (plan 74). */
-export async function jc<T>(path: string): Promise<{ data: T; stale: boolean }> {
-  try { return { data: await j<T>(path), stale: false }; }
+export async function jc<T>(path: string, force = false): Promise<{ data: T; stale: boolean }> {
+  try { return { data: await j<T>(path, { force }), stale: false }; }
   catch (e) { const c = typeof window !== "undefined" ? localStorage.getItem("mg:c:" + path) : null; if (c) return { data: JSON.parse(c) as T, stale: true }; throw e; }
 }
 export const wib = (iso?: string | null, date = true) => !iso ? "—" : new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", ...(date ? { day: "numeric", month: "short" } : {}) }).replace(/\./g, ":") + " WIB";

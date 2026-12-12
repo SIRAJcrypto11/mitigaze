@@ -3,6 +3,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 import { LocateFixed, Loader2, CloudOff, Waves, Droplets, Mountain, Activity, TreePine, Construction, CircleHelp, CheckCircle2, LifeBuoy, GlassWater, UtensilsCrossed, Stethoscope, Tent, Megaphone, type LucideIcon } from "lucide-react";
 import { API_ORIGIN } from "@/lib/api";
+import { cachedFetchJson, invalidateCache, visibleInterval } from "@/lib/cache";
 import { enqueue, listQueued, flushQueue } from "@/lib/offlineQueue";
 import { j, wib, ago, PageHead, Sec, CrossView, TYPE_LABEL, AID_LABEL, aidPill, btnPri, btnSec, field, type Rep } from "@/lib/v3";
 import { CameraCapture, type CapturedPhoto } from "@/components/CameraCapture";
@@ -27,17 +28,17 @@ export default function LaporPage() {
   const [err, setErr] = useState<string | null>(null); const [done, setDone] = useState<Rep | null>(null); const [queuedMsg, setQueuedMsg] = useState<string | null>(null);
   const [photo, setPhoto] = useState<CapturedPhoto | null>(null); const [feed, setFeed] = useState<Feed[] | null>(null); const [my, setMy] = useState<Rep[]>([]); const [queued, setQueued] = useState(0);
 
-  const load = useCallback(() => {
-    fetch(API_ORIGIN + "/api/v2/reports").then((r) => r.json()).then((d) => setFeed(d.features)).catch(() => setFeed((f) => f ?? []));
+  const load = useCallback((opts?: { force?: boolean }) => {
+    cachedFetchJson<{ features: Feed[] }>(API_ORIGIN + "/api/v2/reports", { ttlMs: 60_000, force: opts?.force }).then((d) => setFeed(d.features)).catch(() => setFeed((f) => f ?? []));
     const ids = mine(); if (ids.length) j<{ items: Rep[] }>("/api/v3/reports/lookup?ids=" + ids.join(",")).then((d) => setMy(d.items.sort((a, b) => b.created_at.localeCompare(a.created_at)))).catch(() => undefined);
     listQueued().then((q) => setQueued(q.length)).catch(() => undefined);
   }, []);
-  const flush = useCallback(async () => { if (!navigator.onLine) return; const n = await flushQueue(async (p) => { await send(p); }).catch(() => 0); if (n) { setQueuedMsg(n + " laporan dari antrean offline terkirim."); load(); } }, [load]);
+  const flush = useCallback(async () => { if (!navigator.onLine) return; const n = await flushQueue(async (p) => { await send(p); }).catch(() => 0); if (n) { setQueuedMsg(n + " laporan dari antrean offline terkirim."); invalidateCache("/api/v2/reports"); load({ force: true }); } }, [load]);
   useEffect(() => {
     const u = new URLSearchParams(location.search); const lat = Number(u.get("lat")), lon = Number(u.get("lon"));
     if (lat && lon) setPos({ lat, lon }); if (u.get("mode") === "bantuan") setModeRaw("aid"); load(); flush();
-    window.addEventListener("online", flush); const t = setInterval(load, 30_000);
-    return () => { window.removeEventListener("online", flush); clearInterval(t); };
+    window.addEventListener("online", flush); const stop = visibleInterval(() => load(), 3 * 60_000);
+    return () => { window.removeEventListener("online", flush); stop(); };
   }, [load, flush]);
   const gps = () => { setLocating(true); setErr(null); navigator.geolocation?.getCurrentPosition((p) => { setLocating(false); setPos({ lat: +p.coords.latitude.toFixed(5), lon: +p.coords.longitude.toFixed(5) }); }, () => { setLocating(false); setErr("Lokasi tidak terbaca. Izinkan akses lokasi atau ketuk titik di peta."); }, { enableHighAccuracy: true, timeout: 12000 }); };
   const reset = () => { setType(""); setDepth(""); setDesc(""); setPhoto(null); setAid(""); setPeople(""); };
@@ -51,7 +52,7 @@ export default function LaporPage() {
     const offline = async () => { await enqueue({ ...payload, queued_at: new Date().toISOString() }); setQueued((q) => q + 1); setQueuedMsg((mode === "aid" ? "Permintaan bantuan tersimpan di perangkat" : "Tersimpan di perangkat") + (photo ? " beserta foto" : "") + ". Terkirim otomatis saat online."); reset(); };
     try {
       if (!navigator.onLine) await offline();
-      else { const r = await send(payload); setDone(r); reset(); load(); }
+      else { const r = await send(payload); invalidateCache("/api/v2/reports"); setDone(r); reset(); load({ force: true }); }
     } catch (e) { const m = e instanceof Error ? e.message : ""; if (/fetch|network|Failed/i.test(m)) await offline(); else setErr(m || "Laporan gagal dikirim. Periksa koneksi."); } finally { setBusy(false); }
   };
   return (

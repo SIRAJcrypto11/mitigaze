@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MapPin, ArrowDownRight, ArrowUpRight, Waves, CloudRain, Droplets, Activity, LifeBuoy, Satellite, TriangleAlert } from "lucide-react";
 import { API_ORIGIN } from "@/lib/api";
+import { cachedFetchJson, snapQuery, visibleInterval } from "@/lib/cache";
 import { jc, wib, ago, PageHead, Sec, Level, LevelBadge, AreaChips, btnPri, btnSec, type Hazards, type Area, type Lvl } from "@/lib/v3";
 import { SubscribePanel } from "@/components/SubscribePanel";
 import { ProactivePanel } from "@/lib/proactive";
@@ -16,12 +17,12 @@ export default function AlertsPage() {
   const router = useRouter();
   const [hz, setHz] = useState<Hazards | null>(null); const [stale, setStale] = useState(false); const [err, setErr] = useState<string | null>(null);
   const [live, setLive] = useState<Live | null>(null); const [filter, setFilter] = useState("aktif"); const [safe, setSafe] = useState(false);
-  const load = useCallback(async () => { try { const r = await jc<Hazards>("/api/v3/hazards"); setHz(r.data); setStale(r.stale); setErr(null); } catch { setErr("Mode offline. Data terakhir belum tersedia."); } }, []);
+  const load = useCallback(async (force?: unknown) => { try { const r = await jc<Hazards>("/api/v3/hazards", force === true); setHz(r.data); setStale(r.stale); setErr(null); } catch { setErr("Mode offline. Data terakhir belum tersedia."); } }, []);
   useEffect(() => {
-    load(); const t = setInterval(load, 60_000);
+    load(); const stop = visibleInterval(load, 5 * 60_000);
     let pt = { lat: -6.225, lon: 106.87 }; try { const s = JSON.parse(localStorage.getItem("mg:pt") || "null"); if (s?.lat) pt = s; } catch {}
-    fetch(API_ORIGIN + "/api/v2/point?lat=" + pt.lat.toFixed(4) + "&lon=" + pt.lon.toFixed(4)).then((r) => r.json()).then(setLive).catch(() => undefined);
-    return () => clearInterval(t);
+    cachedFetchJson<Live>(API_ORIGIN + "/api/v2/point?" + snapQuery(pt.lat, pt.lon), { ttlMs: 5 * 60_000 }).then(setLive).catch(() => undefined);
+    return () => stop();
   }, [load]);
   const show = (a: { lat: number; lon: number }) => { localStorage.setItem("mg:pt", JSON.stringify({ lat: a.lat, lon: a.lon })); router.push("/"); };
   const areas = (hz ? (filter === "aktif" ? hz.active : hz.areas) : []).slice(0, 30);
@@ -53,7 +54,7 @@ export default function AlertsPage() {
 
           <Sec label={"Area aktif" + (hz ? " · " + hz.active.length + " dari " + hz.areas.length : "")} id="hazard-areas" tour="alerts-areas" aside={hz ? "diperbarui " + ago(hz.generated_at) : undefined}>
             <div className="mt-2 flex gap-1" role="tablist">{FILTERS.map(([k, l]) => <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)} className={"motion h-11 rounded-lg px-3.5 text-[14px] " + (filter === k ? "bg-ink font-medium text-surface" : "text-muted hover:bg-raised")}>{l}</button>)}</div>
-            {err && !hz ? <p className="mt-3 text-[14px] text-muted">{err} <button onClick={load} className="h-11 font-medium text-ink underline underline-offset-4">Coba lagi</button></p>
+            {err && !hz ? <p className="mt-3 text-[14px] text-muted">{err} <button onClick={() => load(true)} className="h-11 font-medium text-ink underline underline-offset-4">Coba lagi</button></p>
               : !hz ? <div className="mt-3 space-y-3">{[0, 1, 2].map((i) => <div key={i} className="skel h-16" />)}</div>
               : areas.length === 0 ? <p className="mt-3 text-[14px] text-muted">Tidak ada peringatan aktif. Semua area pantauan Normal.</p>
               : <ul className="mt-1 divide-y divide-line">{areas.map((a) => <AreaRow key={a.key} a={a} onShow={() => show(a)} />)}</ul>}

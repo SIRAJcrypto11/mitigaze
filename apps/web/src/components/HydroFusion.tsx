@@ -1,9 +1,10 @@
 "use client";
-// MitiGaze v4.2 — Hydro-Fusion 48 jam: compact preview row (Ringkasan) + detail drawer (mobile bottom sheet / desktop modal).
+// MitiGaze v4.3 — Hydro-Fusion 48 jam: compact preview row (Ringkasan) + detail drawer (mobile bottom sheet / desktop modal).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, X, Mountain, Droplets, Waves, Clock } from "lucide-react";
 import { API_ORIGIN } from "@/lib/api";
+import { cachedFetchJson, snapQuery } from "@/lib/cache";
 import { SourceLink, SourceBadge } from "@/components/SourceLink";
 import { src, type SourceKey, type SrcRef } from "@/lib/sources";
 
@@ -28,7 +29,8 @@ export function useHydro(lat: number | null, lon: number | null) {
   const [d, setD] = useState<Hydro | null>(null); const [err, setErr] = useState(false); const [loading, setLoading] = useState(false);
   useEffect(() => {
     if (lat == null || lon == null) return; let dead = false; setLoading(true); setErr(false);
-    fetch(API_ORIGIN + "/api/v4/hydro-fusion?lat=" + lat.toFixed(3) + "&lon=" + lon.toFixed(3)).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+    // v4.3: ~2 km grid (0.02°) + 5 min client cache → nearby points / re-opening the drawer cost zero Worker calls
+    cachedFetchJson<Hydro>(API_ORIGIN + "/api/v4/hydro-fusion?" + snapQuery(lat, lon), { ttlMs: 5 * 60_000 })
       .then((j) => { if (!dead) setD(j); }).catch(() => { if (!dead) setErr(true); }).finally(() => { if (!dead) setLoading(false); });
     return () => { dead = true; };
   }, [lat, lon]);
@@ -67,7 +69,7 @@ function HydroSheet({ d, onClose }: { d: Hydro; onClose: () => void }) {
       <div className="appear relative flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-surface shadow-2xl lg:max-h-[86dvh] lg:w-[760px] lg:rounded-2xl">
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 pb-3 pt-4 lg:px-6">
           <div className="min-w-0">
-            <p className="text-[12px] font-medium uppercase tracking-[0.08em] text-subtle">Hydro-Fusion Engine · v4.2</p>
+            <p className="text-[12px] font-medium uppercase tracking-[0.08em] text-subtle">Hydro-Fusion Engine · v4.3</p>
             <h2 id="hydro-title" className="text-[19px] font-semibold leading-tight tracking-[-0.02em]">Hydro-Fusion 48 Jam</h2>
             <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[14px]"><span className={"inline-flex items-center gap-1.5 font-medium " + TXT[d.status]}><span className={"size-2 rounded-full " + DOT[d.status]} />{d.status} · skor {d.fusion_score}/100</span><span className="text-muted">Pemicu utama: {d.primary_driver}</span></p>
           </div>

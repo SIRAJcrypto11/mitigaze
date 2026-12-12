@@ -6,6 +6,7 @@ import { SourceLink, SourceButton } from "@/components/SourceLink";
 import { src, sourceForGroup, resolveSource, isHttps, type SrcRef } from "./sources";
 import { Drawer } from "./photo";
 import { j, wib, ago, Sec, btnPri, btnSec } from "./v3";
+import { visibleInterval } from "./cache";
 
 export type Sev = "pantau" | "waspada" | "siaga" | "bahaya";
 export const SEV_DOT: Record<Sev, string> = { pantau: "bg-subtle", waspada: "bg-warn", siaga: "bg-alert", bahaya: "bg-danger" };
@@ -27,12 +28,13 @@ const subs = new Set<() => void>();
 const emit = () => subs.forEach((f) => f());
 const ls = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lset = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch {} };
-let timer: ReturnType<typeof setInterval> | null = null; let onNew: ((a: Advisory[]) => void) | null = null;
+let timer: (() => void) | null = null; let onNew: ((a: Advisory[]) => void) | null = null;
 function unreadOf(f: Feed | null) { const seen = ls(SEEN) || ""; return f ? f.advisories.filter((a) => a.notified_at && a.notified_at > seen).length : 0; }
-export async function refreshProactive() {
+export async function refreshProactive(opts?: { force?: boolean }) {
   try {
     const since = ls(NOTIFIED);
-    const f = await j<Feed>("/api/v2/proactive/feed" + (since ? "?since=" + encodeURIComponent(since) : ""));
+    // v4.3: no ?since= — "fresh" is computed locally below, and a constant URL lets every page share one cached response
+    const f = await j<Feed>("/api/v2/proactive/feed", { force: opts?.force === true });
     const fresh = since ? f.advisories.filter((a) => a.notified_at && a.notified_at > since) : [];
     if (!since && !ls(SEEN)) lset(SEEN, new Date(Date.now() - 6 * 3600_000).toISOString());
     const newest = f.advisories.map((a) => a.notified_at || "").sort().pop(); if (newest && (!since || newest > since)) lset(NOTIFIED, newest);
@@ -41,7 +43,7 @@ export async function refreshProactive() {
   } catch (e) { state = { ...state, err: e instanceof Error ? e.message : "Gagal memuat" }; emit(); }
 }
 export function startProactiveWatcher(cb: (a: Advisory[]) => void) {
-  onNew = cb; if (timer) return; refreshProactive(); timer = setInterval(() => { if (document.visibilityState === "visible") refreshProactive(); }, 60_000);
+  onNew = cb; if (timer) return; refreshProactive(); timer = visibleInterval(() => refreshProactive({ force: true }), 5 * 60_000); // v4.3: 5 min, paused while the tab is hidden
 }
 export function markProactiveSeen() { lset(SEEN, new Date().toISOString()); state = { ...state, unread: 0 }; emit(); }
 export function useProactive() { return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f); }, () => state, () => state); }
@@ -233,7 +235,7 @@ export function ProactivePanel({ onShow }: { onShow?: (a: Advisory) => void }) {
   return (
     <Sec label="Deteksi proaktif AI" id="proactive" tour="alerts-proactive" aside={feed ? feed.advisories.length + " peringatan dini aktif" : undefined}>
       <p className="mt-2.5 max-w-[62ch] text-[15px] leading-relaxed text-muted">AI membaca satelit, hujan, debit sungai, gempa, dan laporan lapangan sebelum kejadian, mengecek silang antarsumber, lalu memberi tahu Anda. Setiap angka menyebut sumber dan waktunya.</p>
-      {err && !feed ? <p className="mt-3 text-[14px] text-muted">{err} <button onClick={refreshProactive} className="h-11 font-medium text-ink underline underline-offset-4">Coba lagi</button></p>
+      {err && !feed ? <p className="mt-3 text-[14px] text-muted">{err} <button onClick={() => refreshProactive({ force: true })} className="h-11 font-medium text-ink underline underline-offset-4">Coba lagi</button></p>
         : !feed ? <div className="mt-3 space-y-2"><div className="skel h-5 w-64" /><div className="skel h-16" /><div className="skel h-20" /></div>
         : <>
           <div className="mt-3"><Heartbeat feed={feed} /></div>

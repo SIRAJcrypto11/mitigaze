@@ -3,13 +3,15 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import { j, wib, ago, PageHead, Sec } from "@/lib/v3";
+import { visibleInterval } from "@/lib/cache";
 import { DevCredit } from "@/components/About";
 
 interface Status { last_run_at: string | null; next_run_at: string | null; alarm_active: boolean; engine_mode: string; active_total: number; runs_24h: number; total_advisories: number; sources: string[]; last_run: { regions_scanned: number; anomalies_detected: number; validated_count: number; notifications_emitted: number } | null }
 interface Living { heartbeat_at: string; sources: { key: string; label: string; state: string; last_sync: string | null }[]; latest_sentinel_scene: { id: string; acquired_at: string; platform: string | null } | null }
 interface Health { status: string; checks: { name: string; ok: boolean }[] }
 
-const VERSION = "v4.2";
+const VERSION = "v4.3";
+const V43_AT = process.env.NEXT_PUBLIC_V43_AT || "2026-12-12T16:30:00+07:00";
 const V42_AT = process.env.NEXT_PUBLIC_V42_AT || "2026-12-12T15:00:00+07:00";
 const V41_AT = process.env.NEXT_PUBLIC_V41_AT || "2026-12-12T14:30:00+07:00";
 const V40_AT = process.env.NEXT_PUBLIC_V40_AT || "2026-12-12T11:40:00+07:00";
@@ -25,7 +27,16 @@ type Tag = "AI Proaktif" | "Peta & Satelit" | "UX" | "Keamanan & Role" | "Data L
 const TAG_TONE: Record<Tag, string> = { "AI Proaktif": "text-accent", "Peta & Satelit": "text-info", UX: "text-ink", "Keamanan & Role": "text-alert-ink", "Data Live": "text-ok-ink" };
 interface Release { v: string; title: string; at: string; commit: string | null; tags: Tag[]; summary: string; changes: string[]; verified: string[] }
 const RELEASES: Release[] = [
-  { v: "v4.2", title: "Legenda peta + setiap data bisa diklik ke sumber aslinya", at: V42_AT, commit: null, tags: ["Peta & Satelit", "UX", "Data Live"],
+  { v: "v4.3", title: "Hemat kuota: cache cerdas di peramban dan edge, 80–90% lebih sedikit permintaan", at: V43_AT, commit: null, tags: ["Data Live", "UX"],
+    summary: "MitiGaze kini mengingat data publik sementara di peramban Anda dan di edge Cloudflare, sehingga berpindah antar tab, menggeser peta sedikit, atau banyak warga membuka area yang sama tidak lagi memanggil server berulang kali, dan kuota gratis Cloudflare tetap aman untuk aplikasi lain.",
+    changes: [
+      "Cache di peramban (memori + sessionStorage) dengan satu permintaan bersama per alamat: pindah Peta → Peringatan → Saya → Peta tidak memanggil API lagi selama masa berlaku (status 3 mnt, titik & Hydro-Fusion 5 mnt, Sentinel 10 mnt, status login 15 mnt).",
+      "Koordinat titik dan Hydro-Fusion dibulatkan ke grid ±2 km (0,02°) agar geseran kecil dan warga berdekatan memakai hasil hitung yang sama.",
+      "Semua penghitung waktu berhenti saat tab tidak terlihat dan berjalan paling cepat tiap 3–5 menit; tombol Muat ulang dan Coba lagi selalu mengambil data segar.",
+      "Edge API menyimpan respons publik (cache edge + memori) dengan header Cache-Control dan X-MitiGaze-Cache HIT/MISS; endpoint login, akun, laporan, dan foto tetap no-store.",
+    ],
+    verified: ["Diuji live di 360 px dan 1280 px: muat awal Peta 8 panggilan API; urutan Peta → Peringatan → Saya → Peta → Peringatan → Peta total 11 panggilan (v4.2: 40) dengan 0 panggilan pada kunjungan kembali (v4.2: 25), dan muat ulang halaman dalam masa berlaku cache 0 panggilan (v4.2: 54). Panggilan ulang ke point, hydro-fusion, alerts, living/status, gempa, banjir, Sentinel, dan status login mengembalikan X-MitiGaze-Cache: HIT. Tanpa error konsol, pelanggaran CSP, permintaan gagal, atau overflow."] },
+  { v: "v4.2", title: "Legenda peta + setiap data bisa diklik ke sumber aslinya", at: V42_AT, commit: "45f83a5", tags: ["Peta & Satelit", "UX", "Data Live"],
     summary: "Tombol Legenda di peta menjelaskan setiap warna, titik, garis putus-putus, radar, dan sungai persis seperti yang tampil di peta. Semua angka, kartu, dan peringatan kini punya tautan Buka sumber asli ke penyedia resminya, berpusat di lokasi Anda.",
     changes: [
       "Legenda peta (tombol Legenda, tertutup secara bawaan): tingkat risiko Aman/Waspada/Siaga/Awas, rampa warna radar hujan, sungai & bantaran, lintasan Sentinel-1 SAR dan Sentinel-2 (garis putus-putus), gempa BMKG, genangan & laporan PetaBencana, laporan warga, dan Butuh bantuan; tiap kelompok bisa dinyalakan atau dimatikan langsung dari legenda.",
@@ -175,7 +186,7 @@ const RELEASES: Release[] = [
 export default function UpdatesPage() {
   const [st, setSt] = useState<Status | null>(null); const [lv, setLv] = useState<Living | null>(null); const [hl, setHl] = useState<Health | null>(null);
   useEffect(() => { const load = () => { j<Status>("/api/v2/proactive/status").then(setSt).catch(() => undefined); j<Living>("/api/v1/living/status").then(setLv).catch(() => undefined); j<Health>("/health/deep").then(setHl).catch(() => undefined); };
-    load(); const t = setInterval(load, 60_000); return () => clearInterval(t); }, []);
+    load(); return visibleInterval(load, 5 * 60_000); }, []);
   const pipes = hl ? hl.checks.filter((c) => c.ok && !["d1", "geofence"].includes(c.name)).length : null;
   return (
     <div className="mx-auto w-full max-w-4xl px-4 pb-10 pt-4 lg:px-8 lg:pt-8">

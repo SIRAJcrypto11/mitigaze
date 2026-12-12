@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { RefreshCw, Loader2, Satellite, ChevronDown, Camera, LifeBuoy } from "lucide-react";
 import { PhotoBadge, PhotoForensics, useReportPhoto } from "@/lib/photo";
+import { visibleInterval } from "@/lib/cache";
 import { useApp, RANK } from "@/lib/store";
 import { Publish } from "@/components/PublishAlert";
 import { ProactiveRunLog } from "@/lib/proactive";
@@ -36,13 +37,14 @@ function Ops({ role, name }: { role: string; name: string | null }) {
   const [audit, setAudit] = useState<Audit[] | null>(null); const [ov, setOv] = useState<Overview | null>(null); const [err, setErr] = useState<string | null>(null);
   const loadReps = useCallback(() => j<{ items: Rep[]; counts: Record<string, number>; aid_open?: number }>("/api/v3/reports").then((d) => { setReps(d.items); setCounts(d.counts); setAidOpen(d.aid_open || 0); setErr(null); }).catch((e) => setErr(e.message)), []);
   const loadAudit = useCallback(() => { if (off) j<{ items: Audit[] }>("/api/v3/audit").then((d) => setAudit(d.items)).catch(() => undefined); }, [off]);
-  const loadAll = useCallback(() => {
+  const loadAll = useCallback((force?: boolean) => {
+    const f = force === true; // v4.3: triage reports/audit are never cached; public feeds reuse the shared cache unless "Muat ulang" is pressed
     loadReps(); loadAudit();
-    j<Hazards>("/api/v3/hazards").then(setHz).catch(() => undefined); j<Brief>("/api/v3/briefing").then(setBrief).catch(() => undefined);
-    j<Health>("/health/deep").then(setHealth).catch(() => undefined);
+    j<Hazards>("/api/v3/hazards", { force: f }).then(setHz).catch(() => undefined); j<Brief>("/api/v3/briefing", { force: f }).then(setBrief).catch(() => undefined);
+    j<Health>("/health/deep", { force: f }).then(setHealth).catch(() => undefined);
     if (adm) j<Overview>("/api/v3/admin/overview").then(setOv).catch(() => undefined);
   }, [loadReps, loadAudit, adm]);
-  useEffect(() => { loadAll(); const t = setInterval(loadAll, 60_000); return () => clearInterval(t); }, [loadAll]);
+  useEffect(() => { loadAll(); return visibleInterval(() => loadAll(), 2 * 60_000); }, [loadAll]);
   const router = useRouter();
   const showArea = (a: { lat: number; lon: number }) => { localStorage.setItem("mg:pt", JSON.stringify({ lat: a.lat, lon: a.lon })); router.push("/"); };
   const open = (counts.pending || 0) + (counts.field_confirmed || 0) + (counts.flagged || 0);
@@ -50,7 +52,7 @@ function Ops({ role, name }: { role: string; name: string | null }) {
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pb-8 pt-4 lg:px-8 lg:pt-8">
       <PageHead kicker={"Ruang operasi · " + ROLE_LABEL[role]} title="Ruang operasi" sub={(name || ROLE_LABEL[role]) + ". Laporan warga, area aktif, kesehatan sumber data, dan jejak audit dalam satu layar."}
-        aside={<div className="flex items-center gap-2"><Link href="/updates" className="h-11 px-2 text-[13px] leading-[44px] text-muted underline underline-offset-4">Pembaruan v4.2</Link><button onClick={loadAll} className={btnSec} aria-label="Muat ulang"><RefreshCw className="size-4" />Muat ulang</button></div>} />
+        aside={<div className="flex items-center gap-2"><Link href="/updates" className="h-11 px-2 text-[13px] leading-[44px] text-muted underline underline-offset-4">Pembaruan v4.3</Link><button onClick={() => loadAll(true)} className={btnSec} aria-label="Muat ulang"><RefreshCw className="size-4" />Muat ulang</button></div>} />
       <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-b border-line pb-5 sm:grid-cols-4 lg:grid-cols-6" data-testid="stats">
         <Tile k="Area Waspada+" v={hz ? hz.active.length : null} />
         <Tile k="Laporan terbuka" v={reps ? open : null} />

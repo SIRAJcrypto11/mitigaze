@@ -1,3 +1,4 @@
+import { cachedLoad, ttlForPath, invalidateAfterWrite } from "./cache";
 export const API_ORIGIN = process.env.NEXT_PUBLIC_API_ORIGIN ?? "";
 
 export class ApiError extends Error {
@@ -23,7 +24,14 @@ function detailOf(body: unknown, fallback: string): string {
 }
 
 /** fetch wrapper: bearer token, JSON, cached GET fallback when offline/upstream down (partial state). */
-export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<ApiResult<T>> {
+export async function api<T>(path: string, init: RequestInit & { json?: unknown; force?: boolean } = {}): Promise<ApiResult<T>> {
+  const method = (init.method || "GET").toUpperCase();
+  // v4.3: public read-only GETs (living status, alerts, quakes…) share the client cache; user-specific paths have no TTL rule and stay live.
+  const ttl = method === "GET" ? ttlForPath(path) : 0;
+  if (ttl > 0) return cachedLoad<ApiResult<T>>("api:" + API_ORIGIN + path, () => apiFetch<T>(path, init), { ttlMs: ttl, force: init.force });
+  return apiFetch<T>(path, init);
+}
+async function apiFetch<T>(path: string, init: RequestInit & { json?: unknown; force?: boolean } = {}): Promise<ApiResult<T>> {
   const method = (init.method || "GET").toUpperCase();
   const headers: Record<string, string> = { Accept: "application/json" };
   const token = getToken();
@@ -34,6 +42,7 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
     const res = await fetch(API_ORIGIN + path, { ...init, method, headers, body: init.json !== undefined ? JSON.stringify(init.json) : init.body, cache: "no-store" });
     const body = res.status === 204 ? null : await res.json().catch(() => null);
     if (!res.ok) throw new ApiError(res.status, detailOf(body, "Permintaan gagal (" + res.status + ")"));
+    if (method !== "GET") invalidateAfterWrite();
     if (method === "GET") {
       try { localStorage.setItem(cacheKey, JSON.stringify(body)); } catch { /* quota */ }
     }

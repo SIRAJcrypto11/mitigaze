@@ -6,6 +6,7 @@ import { Search, Layers, LocateFixed, X, ChevronUp, ChevronDown, Megaphone, Load
 import { startTour } from "@/components/OnboardingTour";
 import type { Basemap, Overlay, FC, Picked } from "@/components/LiveMap";
 import { API_ORIGIN } from "@/lib/api";
+import { cachedLoad, ttlForPath, snapQuery, visibleInterval } from "@/lib/cache";
 import { BrandMark } from "@/components/BrandMark";
 import { ProactiveChip } from "@/lib/proactive";
 import { PhotoBadge } from "@/lib/photo";
@@ -32,7 +33,8 @@ interface Point {
 interface Mitigation { elevation_m: number | null; elevation_source: string; hydro_pattern: null | { summary: string; high_flow_days_year: number; peak7_percentile: number; fetched_at: string }; rain_pattern: null | { next7d_mm: number; past3d_mm: number; fetched_at: string }; pre_event_window: string; structural_recommendations: { key: string; title: string; action: string; evidence: string; priority: string }[]; computed_at: string; method: string }
 interface Quake { id: string; magnitude: number; depth_km: number; lat: number; lon: number; location: string; felt: string | null; tsunami: string | null; occurred_at: string; shakemap_url: string | null; distance_km?: number }
 
-const get = async <T,>(path: string): Promise<T> => { const r = await fetch(API_ORIGIN + path); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
+// v4.3: every read goes through the shared cache (TTL per endpoint in lib/cache.ts, in-flight de-duplicated); force=true = manual/interval refresh.
+const get = async <T,>(path: string, force = false): Promise<T> => { const load = async (): Promise<T> => { const r = await fetch(API_ORIGIN + path); if (!r.ok) throw new Error(String(r.status)); return r.json(); }; const ttl = ttlForPath(path); return ttl ? cachedLoad<T>(API_ORIGIN + path, load, { ttlMs: ttl, force }) : load(); };
 const wib = (iso?: string | null, withDate = false) => iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", ...(withDate ? { day: "numeric", month: "short" } : {}) }).replace(".", ":") + " WIB" : "—";
 const ago = (iso?: string | null) => { if (!iso) return "—"; const s = (Date.now() - Date.parse(iso)) / 1000; return s < 90 ? "baru saja" : s < 3600 ? Math.round(s / 60) + " mnt lalu" : s < 86400 ? Math.round(s / 3600) + " jam lalu" : Math.round(s / 86400) + " hari lalu"; };
 const DOT: Record<Lvl, string> = { normal: "bg-ok", waspada: "bg-warn", siaga: "bg-alert", bahaya: "bg-danger" };
@@ -48,6 +50,7 @@ export default function PetaPage() {
   const [basemap, setBasemap] = useState<Basemap>("terang");
   const [ov, setOv] = useState<Record<Overlay, boolean>>({ radar: true, sentinel: true, quakes: true, floods: true, reports: true, rivers: true });
   const [pt, setPt] = useState<{ lat: number; lon: number }>(DEFAULT);
+  const [ready, setReady] = useState(false); // v4.3: wait for the saved point before any request/map init (no wasted call for the default Jakarta point)
   const [view, setView] = useState<{ center: [number, number]; zoom: number; key: number }>({ center: [DEFAULT.lon, DEFAULT.lat], zoom: 9, key: 0 });
   const [info, setInfo] = useState<Point | null>(null); const [infoErr, setInfoErr] = useState<string | null>(null); const [infoLoading, setInfoLoading] = useState(true);
   const [quakes, setQuakes] = useState<Quake[]>([]); const [quakeAt, setQuakeAt] = useState<string | null>(null);
@@ -59,26 +62,26 @@ export default function PetaPage() {
   useEffect(() => { const h = (e: Event) => { if ((e as CustomEvent<string>).detail === "panel") { setLayersOpen(false); setMinimized(false); setExpanded(false); } }; window.addEventListener("mg:tour-prep", h); return () => window.removeEventListener("mg:tour-prep", h); }, []);
   const bboxRef = useRef<string>("");
 
-  useEffect(() => { try { const s = JSON.parse(localStorage.getItem("mg:pt") || "null"); if (s?.lat) { setPt(s); setView({ center: [s.lon, s.lat], zoom: 9, key: 0 }); } const b = localStorage.getItem("mg:basemap") as Basemap | null; if (b) setBasemap(b); } catch {} }, []);
+  useEffect(() => { try { const s = JSON.parse(localStorage.getItem("mg:pt") || "null"); if (s?.lat) { setPt(s); setView({ center: [s.lon, s.lat], zoom: 9, key: 0 }); } const b = localStorage.getItem("mg:basemap") as Basemap | null; if (b) setBasemap(b); } catch {} setReady(true); }, []);
   useEffect(() => { localStorage.setItem("mg:basemap", basemap); }, [basemap]);
 
   const pointSeq = useRef(0);
-  const loadPoint = useCallback(async (p: { lat: number; lon: number }) => {
+  const loadPoint = useCallback(async (p: { lat: number; lon: number }, force = false) => {
     const seq = ++pointSeq.current; // drop stale responses (a slower earlier request must never overwrite the newer point)
     setInfoLoading(true); setInfoErr(null);
-    try { const d = await get<Point>("/api/v2/point?lat=" + p.lat.toFixed(4) + "&lon=" + p.lon.toFixed(4)); if (seq === pointSeq.current) setInfo(d); }
+    try { const d = await get<Point>("/api/v2/point?" + snapQuery(p.lat, p.lon), force); if (seq === pointSeq.current) setInfo(d); }
     catch { if (seq === pointSeq.current) setInfoErr("Data live untuk titik ini belum bisa dimuat. Coba lagi sebentar."); } finally { if (seq === pointSeq.current) setInfoLoading(false); }
   }, []);
-  useEffect(() => { loadPoint(pt); localStorage.setItem("mg:pt", JSON.stringify(pt)); const t = setInterval(() => loadPoint(pt), 5 * 60_000); return () => clearInterval(t); }, [pt, loadPoint]);
+  useEffect(() => { if (!ready) return; loadPoint(pt); localStorage.setItem("mg:pt", JSON.stringify(pt)); return visibleInterval(() => loadPoint(pt, true), 5 * 60_000); }, [pt, loadPoint, ready]);
 
   useEffect(() => {
-    const live = () => {
-      get<{ items: Quake[]; fetched_at: string }>("/api/v2/quakes").then((d) => { setQuakes(d.items); setQuakeAt(d.fetched_at); }).catch(() => undefined);
-      get<{ floods: FC; reports: FC }>("/api/v2/floods").then((d) => { setFloods(d.floods); setPbReports(d.reports); }).catch(() => undefined);
-      get<FC>("/api/v2/reports").then(setCommunity).catch(() => undefined);
+    const live = (force = false) => {
+      get<{ items: Quake[]; fetched_at: string }>("/api/v2/quakes", force).then((d) => { setQuakes(d.items); setQuakeAt(d.fetched_at); }).catch(() => undefined);
+      get<{ floods: FC; reports: FC }>("/api/v2/floods", force).then((d) => { setFloods(d.floods); setPbReports(d.reports); }).catch(() => undefined);
+      get<FC>("/api/v2/reports", force).then(setCommunity).catch(() => undefined);
       fetch("https://api.rainviewer.com/public/weather-maps.json").then((r) => r.json()).then((d) => { const f = d.radar?.past?.at(-1); if (f) setRadar({ host: d.host, path: f.path, time: f.time }); }).catch(() => undefined);
     };
-    live(); const t = setInterval(live, 60_000); return () => clearInterval(t);
+    live(); return visibleInterval(() => live(true), 3 * 60_000);
   }, []);
 
   const onBounds = useCallback((b: [number, number, number, number]) => {
@@ -114,8 +117,8 @@ export default function PetaPage() {
   const lvl: Lvl = info?.risk.level ?? "normal";
   return (
     <div className="fixed inset-0 overflow-hidden lg:left-56">
-      <LiveMap basemap={basemap} overlays={ov} radarPath={radar?.path ?? null} radarHost={radar?.host ?? ""} quakes={quakeFC} sentinel={sentinel} floods={floods} reports={reportsFC}
-        point={point} center={view.center} zoom={view.zoom} flyKey={view.key} onPick={onPick} onFeature={onFeature} onBounds={onBounds} />
+      {ready && <LiveMap basemap={basemap} overlays={ov} radarPath={radar?.path ?? null} radarHost={radar?.host ?? ""} quakes={quakeFC} sentinel={sentinel} floods={floods} reports={reportsFC}
+        point={point} center={view.center} zoom={view.zoom} flyKey={view.key} onPick={onPick} onFeature={onFeature} onBounds={onBounds} />}
 
       {/* top bar */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start gap-2 p-3 pt-[max(12px,env(safe-area-inset-top))] lg:right-[400px]">
@@ -181,7 +184,7 @@ export default function PetaPage() {
           <div className="sheet-scroll min-h-0 flex-1 px-4 pb-4 lg:pt-4"><FeatureDetail sel={sel} onClose={() => setSel(null)} onInspect={(lat, lon) => { go(lat, lon, 13); setTab("ringkas"); }} /></div>
         ) : (
           <>
-            <div className="shrink-0 px-4 lg:pt-4"><Header info={info} loading={infoLoading} err={infoErr} lvl={lvl} onRetry={() => loadPoint(pt)} expanded={expanded} onExpand={() => setExpanded(true)} />
+            <div className="shrink-0 px-4 lg:pt-4"><Header info={info} loading={infoLoading} err={infoErr} lvl={lvl} onRetry={() => loadPoint(pt, true)} expanded={expanded} onExpand={() => setExpanded(true)} />
               {info && <div className="mt-3 grid grid-cols-3 gap-1 rounded-lg bg-raised p-1" role="tablist" aria-label="Rincian">{TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setExpanded(true); }} className={"h-9 rounded-md text-[13px] " + (tab === k ? "bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(15,23,42,.12)]" : "text-muted")}>{l}</button>)}</div>}
             </div>
             <div className="sheet-scroll min-h-0 flex-1 px-4 pb-3">{info && <Details info={info} tab={tab} quakes={quakes} quakeAt={quakeAt} onQuake={(x) => go(x.lat, x.lon, 7)} />}</div>

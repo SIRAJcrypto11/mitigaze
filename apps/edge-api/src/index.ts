@@ -344,6 +344,7 @@ on("GET", "/api/v1/admin/users", async ({ env, p }) => { need(p, "admin"); retur
 
 // ---------- v2: live-only data ----------
 on("GET", "/api/v2/quakes", async ({ env, ctx }) => { const h = await quakesV2(env, ctx); return { items: h.data, fetched_at: new Date(h.at).toISOString(), cache: h.cache, source: "BMKG (autogempa, gempaterkini, gempadirasakan)" }; });
+on("GET", "/api/v2/earthquakes", async ({ env, ctx }) => { const h = await quakesV2(env, ctx); return { items: h.data, fetched_at: new Date(h.at).toISOString(), cache: h.cache, source: "BMKG (autogempa, gempaterkini, gempadirasakan)" }; });
 on("GET", "/api/v2/floods", async ({ env, ctx }) => { const h = await floodsV2(env, ctx); return { ...h.data, fetched_at: new Date(h.at).toISOString(), cache: h.cache, source: "PetaBencana.id (CC BY-NC-SA)" }; });
 on("GET", "/api/v2/sentinel", async ({ env, ctx, url }) => { const b = (url.searchParams.get("bbox") || "104,-8,108,-4").split(",").map(Number); if (b.length !== 4 || b.some((x) => !Number.isFinite(x))) throw new HttpError(422, "bbox tidak valid"); const h = await sentinelV2(env, ctx, b); return { ...h.data, fetched_at: new Date(h.at).toISOString(), cache: h.cache, source: "Copernicus Data Space Ecosystem STAC" }; });
 on("GET", "/api/v2/search", async ({ env, ctx, url }) => searchV2(env, ctx, url.searchParams.get("q") || ""));
@@ -605,21 +606,80 @@ function respond(env: Env, req: Request, data: unknown, status = 200, extra: Rec
   return new Response(status === 204 ? null : JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Correlation-ID": cid, "X-Request-ID": cid, ...SEC, ...corsHeaders(env, req), ...extra } });
 }
 
-let lastLoop = 0, bootAt = 0, alarmChecked = false;
-export default {
-  async fetch(req: Request, env0: Env, ctx: ExecutionContext) {
-    const env: Env = { ...env0, DB: shim(env0.STORE) };
-    if (!bootAt) bootAt = Date.now();
-    if (!alarmChecked) { alarmChecked = true; ctx.waitUntil(storeStub(env0.STORE).ensureAlarm().catch(() => { alarmChecked = false; })); }
-    const url = new URL(req.url);
-    if (req.method === "OPTIONS") return respond(env, req, null, 204);
-    const sj = url.pathname.match(/^\/\.well-known\/snijaga-([0-9a-f]{32})\.txt$/);
-    if (sj || url.pathname.startsWith("/.well-known/snijaga-")) {
-      const tok = String(env.SNIJAGA_VERIFY_TOKEN || "").trim().toLowerCase();
-      const okTok = !!sj && /^[0-9a-f]{32}$/.test(tok) && sj[1] === tok;
-      return new Response(okTok ? tok : "Not found", { status: okTok ? 200 : 404, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": okTok ? "public, max-age=300" : "no-store", ...SEC } });
-    }
-    if (url.pathname === "/") return respond(env, req, { service: "MitiGaze edge API", docs: "/health/deep", contract: "/api/v1/*" });
+
+// ---------- v4.3 request budget: edge response cache + 2 km grid + no-store guard ----------
+type Pol = { maxAge: number; sMax: number; swr?: number; snap?: boolean; anyHeader?: boolean };
+const EDGE_RULES: [RegExp, Pol][] = [
+  [/^\/api\/v1\/living\/status$/, { maxAge: 120, sMax: 180, swr: 300 }],
+  [/^\/api\/v1\/alerts$/, { maxAge: 120, sMax: 180, swr: 300 }],
+  [/^\/api\/v2\/(quakes|earthquakes|floods)$/, { maxAge: 120, sMax: 180, swr: 300 }],
+  [/^\/api\/v2\/sentinel$/, { maxAge: 300, sMax: 600, swr: 900 }],
+  [/^\/api\/v2\/(point|risk)$/, { maxAge: 180, sMax: 300, swr: 600, snap: true }],
+  [/^\/api\/v4\/hydro-fusion$/, { maxAge: 180, sMax: 300, swr: 600, snap: true }],
+  [/^\/api\/v3\/export\/geojson$/, { maxAge: 120, sMax: 180 }],
+  [/^\/api\/v3\/auth\/sso-status$/, { maxAge: 600, sMax: 900 }],
+  [/^\/api\/v3\/(hazards|briefing)$/, { maxAge: 120, sMax: 180, swr: 300 }],
+  [/^\/api\/v2\/proactive\/(feed|status)$/, { maxAge: 60, sMax: 90, swr: 180 }],
+  [/^\/api\/v2\/search$/, { maxAge: 3600, sMax: 86400, swr: 86400 }],
+];
+const edgePolicy = (path: string): Pol | null => { for (const [re, p] of EDGE_RULES) if (re.test(path)) return p; return null; };
+/** ~2 km grid: 0.02° steps (same function as the web client's snapCoord). */
+const snapC = (n: number, step = 0.02) => Number((Math.round(n / step) * step).toFixed(2));
+// Strictly private / mutation / officer paths: never cacheable by browser, CDN or proxies.
+const NO_STORE = /^\/(api\/v1\/(auth|reports|locations|official|admin)|api\/v1\/alerts\/(subscribe|family|push-subscription)|api\/v2\/photo|api\/v2\/reports\/[^/]+\/photo|api\/v3\/(auth\/(me|snishop|google)|reports|audit|admin))(\/|$)/;
+function finalize(res: Response, path: string): Response {
+  if (!NO_STORE.test(path) && !(res.status >= 400)) return res;
+  const hd = new Headers(res.headers); hd.set("Cache-Control", "no-store"); return new Response(res.body, { status: res.status, statusText: res.statusText, headers: hd });
+}
+type Ent = { status: number; ct: string; body: string; at: number; retry?: string; ok: boolean };
+const edgeMem = new Map<string, Ent>(); const edgeFlight = new Map<string, Promise<Ent>>();
+const EDGE_ORIGIN = "https://mitigaze-api.snishop.workers.dev/__edge";
+function edgeOut(env: Env, req: Request, pol: Pol, e: Ent, state: string, layer: string, grid?: string): Response {
+  const cc = "public, max-age=" + pol.maxAge + ", s-maxage=" + pol.sMax + (pol.swr ? ", stale-while-revalidate=" + pol.swr : "");
+  const cid = req.headers.get("x-correlation-id") || req.headers.get("x-request-id") || crypto.randomUUID().slice(0, 16);
+  const cors = corsHeaders(env, req);
+  const hd: Record<string, string> = { "Content-Type": e.ct, "Cache-Control": e.ok ? cc : "no-store", "X-Correlation-ID": cid, "X-Request-ID": cid, "X-MitiGaze-Cache": e.ok ? state : "BYPASS", "X-MitiGaze-Cache-Layer": layer, "Age": String(Math.max(0, Math.floor((Date.now() - e.at) / 1000))), "Vary": "Origin", ...SEC, ...cors };
+  if (grid) hd["X-MitiGaze-Grid"] = grid;
+  if (e.retry) hd["Retry-After"] = e.retry;
+  hd["Access-Control-Expose-Headers"] = [(cors["Access-Control-Expose-Headers"] || "X-Correlation-ID"), "X-MitiGaze-Cache", "X-MitiGaze-Cache-Layer", "X-MitiGaze-Grid", "Age", "Cache-Control"].join(", ");
+  return new Response(e.body, { status: e.status, headers: hd });
+}
+async function edgeCached(req: Request, env: Env, ctx: ExecutionContext, url: URL, pol: Pol): Promise<Response> {
+  const u = new URL(url.toString()); let grid: string | undefined;
+  if (pol.snap && u.searchParams.get("lat") && u.searchParams.get("lon")) {
+    const la = Number(u.searchParams.get("lat")), lo = Number(u.searchParams.get("lon"));
+    if (Number.isFinite(la) && Number.isFinite(lo)) { u.searchParams.set("lat", snapC(la).toFixed(2)); u.searchParams.set("lon", snapC(lo).toFixed(2)); grid = "0.02deg"; }
+  }
+  u.searchParams.sort(); const key = u.pathname + u.search, ttl = pol.sMax * 1000, swr = (pol.swr || 0) * 1000;
+  const refresh = (): Promise<Ent> => {
+    let f = edgeFlight.get(key); if (f) return f;
+    f = (async () => {
+      try {
+        const r = await handle(new Request(u.toString(), req), env, ctx, u);
+        const body = await r.text(); const ct = r.headers.get("content-type") || "application/json; charset=utf-8";
+        const ok = r.status === 200 && !/"delayed":\s*true/.test(body.slice(0, 4000)) && body.length < 1_500_000;
+        const e: Ent = { status: r.status, ct, body, at: Date.now(), retry: r.headers.get("retry-after") || undefined, ok: r.status === 200 && ok };
+        if (e.ok) {
+          if (edgeMem.size >= 250) { const old = edgeMem.keys().next().value; if (old) edgeMem.delete(old); }
+          edgeMem.delete(key); edgeMem.set(key, e);
+          try { ctx.waitUntil(caches.default.put(new Request(EDGE_ORIGIN + key), new Response(body, { headers: { "Content-Type": ct, "Cache-Control": "public, max-age=" + pol.sMax, "X-Mg-At": String(e.at) } }))); } catch { /* cache API unavailable */ }
+        }
+        return e;
+      } finally { edgeFlight.delete(key); }
+    })();
+    edgeFlight.set(key, f); return f;
+  };
+  const m = edgeMem.get(key);
+  if (m) { const age = Date.now() - m.at; if (age < ttl) return edgeOut(env, req, pol, m, "HIT", "isolate-memory", grid); if (age < ttl + swr) { ctx.waitUntil(refresh().catch(() => undefined)); return edgeOut(env, req, pol, m, "STALE", "isolate-memory", grid); } }
+  try {
+    const c = await caches.default.match(new Request(EDGE_ORIGIN + key));
+    if (c) { const body = await c.text(); const e: Ent = { status: 200, ct: c.headers.get("content-type") || "application/json; charset=utf-8", body, at: Number(c.headers.get("x-mg-at")) || Date.now(), ok: true }; edgeMem.set(key, e); return edgeOut(env, req, pol, e, "HIT", "cloudflare-edge", grid); }
+  } catch { /* cache API unavailable (e.g. workers.dev) → fall through */ }
+  const e = await refresh();
+  return edgeOut(env, req, pol, e, "MISS", "origin", grid);
+}
+
+async function handle(req: Request, env: Env, ctx: ExecutionContext, url: URL): Promise<Response> {
     const isHead = req.method === "HEAD";
     for (const [method, re, h] of routes) {
       if (method !== (isHead ? "GET" : req.method)) continue;
@@ -639,6 +699,25 @@ export default {
       }
     }
     return respond(env, req, { detail: "Tidak ditemukan", message: "Tidak ditemukan" }, 404);
+}
+
+let lastLoop = 0, bootAt = 0, alarmChecked = false;
+export default {
+  async fetch(req: Request, env0: Env, ctx: ExecutionContext) {
+    const env: Env = { ...env0, DB: shim(env0.STORE) };
+    if (!bootAt) bootAt = Date.now();
+    if (!alarmChecked) { alarmChecked = true; ctx.waitUntil(storeStub(env0.STORE).ensureAlarm().catch(() => { alarmChecked = false; })); }
+    const url = new URL(req.url);
+    if (req.method === "OPTIONS") return respond(env, req, null, 204);
+    const sj = url.pathname.match(/^\/\.well-known\/snijaga-([0-9a-f]{32})\.txt$/);
+    if (sj || url.pathname.startsWith("/.well-known/snijaga-")) {
+      const tok = String(env.SNIJAGA_VERIFY_TOKEN || "").trim().toLowerCase();
+      const okTok = !!sj && /^[0-9a-f]{32}$/.test(tok) && sj[1] === tok;
+      return new Response(okTok ? tok : "Not found", { status: okTok ? 200 : 404, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": okTok ? "public, max-age=300" : "no-store", ...SEC } });
+    }
+    if (url.pathname === "/") return respond(env, req, { service: "MitiGaze edge API", docs: "/health/deep", contract: "/api/v1/*" });
+    if (req.method === "GET") { const pol = edgePolicy(url.pathname); if (pol) return edgeCached(req, env, ctx, url, pol); }
+    return finalize(await handle(req, env, ctx, url), url.pathname);
   },
   async scheduled(_e: ScheduledEvent, env0: Env, ctx: ExecutionContext) { ctx.waitUntil(livingLoop({ ...env0, DB: shim(env0.STORE) })); },
 };

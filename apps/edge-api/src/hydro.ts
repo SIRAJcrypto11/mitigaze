@@ -89,8 +89,9 @@ function soilNorm(sm: number | null) { return sm == null ? null : clamp((sm - 0.
 
 export async function hydroFusion(env: Env, ctx: ExecutionContext, latIn: number, lonIn: number) {
   if (!Number.isFinite(latIn) || !Number.isFinite(lonIn) || Math.abs(latIn) > 90 || Math.abs(lonIn) > 180) throw new HttpError(422, "Parameter lat dan lon wajib, contoh ?lat=-3.766&lon=102.313");
-  const lat = Math.round(latIn * 100) / 100, lon = Math.round(lonIn * 100) / 100, key = lat.toFixed(2) + "," + lon.toFixed(2);
-  const hit = await cached(env, ctx, "hydro4b:" + key, 10 * 60_000, 3 * 3600_000, () => computeFusion(env, lat, lon));
+  // v4.3: snap to the shared 0.02° (~2 km) grid so nearby users / small pans share one DO+edge cache entry (mirrors web snapCoord)
+  const snap = (n: number) => Number((Math.round(n / 0.02) * 0.02).toFixed(2)); const lat = snap(latIn), lon = snap(lonIn), key = lat.toFixed(2) + "," + lon.toFixed(2);
+  const hit = await cached(env, ctx, "hydro4b:" + key, 15 * 60_000, 3 * 3600_000, () => computeFusion(env, lat, lon));
   return { ...hit.data, cache: hit.cache, ...(hit.delayed ? { delayed: true } : {}) };
 }
 
