@@ -121,11 +121,22 @@ export function NotifyControl() {
   );
 }
 
+/** Advisories created before v3.2 carry verbose GloFAS prose and the old over-sensitive river trigger: apply the v3.2 rule + crisp line on read. */
+function crispRecs(recs: StructRec[]): StructRec[] {
+  return recs.flatMap((r) => {
+    if (!/2× median/.test(r.evidence)) return [r];
+    const pk = r.evidence.match(/puncak 7 hari ([\d.]+) m³\/s \(P(\d+)/), p90 = r.evidence.match(/(\d+) hari > P90 dalam 90/);
+    const pct = pk ? +pk[2] : 0, d90 = p90 ? +p90[1] : 0;
+    if (r.key === "river" && pct < 85 && d90 < 12) return [];
+    if (r.key === "retention" && d90 < 12) return [];
+    return [{ ...r, evidence: pct >= 85 && pk ? "Debit puncak " + pk[1] + " m³/s (P" + pct + ")" : "Debit di atas P90 " + d90 + " hari dalam 90 hari" }];
+  }).map((r) => ({ ...r, evidence: r.evidence.replace(/^DEM (\d+) m dpl; /, "elevasi $1 m · ").replace(/hujan 3 hari terakhir/, "hujan 3 hari lalu") }));
+}
 const firstSentence = (t: string) => { const m = t.match(/^.*?[.!?](\s|$)/); return (m ? m[0] : t).trim(); };
 function AdvRow({ a, onShow }: { a: Advisory; onShow?: (a: Advisory) => void }) {
   const [open, setOpen] = useState(false);
   const isNew = a.status === "baru" || a.status === "eskalasi";
-  const mit = a.stage_summary?.telusuri?.mitigation; const recs = mit?.structural_recommendations ?? [];
+  const mit = a.stage_summary?.telusuri?.mitigation; const recs = crispRecs(mit?.structural_recommendations ?? []);
   const signal = a.headline.includes(" — ") ? a.headline.split(" — ").slice(1).join(" — ") : a.headline;
   const action = firstSentence(a.preventive_action);
   return (

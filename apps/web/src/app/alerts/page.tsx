@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MapPin, ArrowDownRight, ArrowUpRight, ExternalLink } from "lucide-react";
 import { API_ORIGIN } from "@/lib/api";
-import { jc, wib, ago, PageHead, Sec, Level, LV_DOT, AreaChips, btnPri, btnSec, type Hazards, type Area, type Lvl } from "@/lib/v3";
+import { jc, wib, ago, PageHead, Sec, Level, AreaChips, btnPri, btnSec, type Hazards, type Area, type Lvl } from "@/lib/v3";
 import { SubscribePanel } from "@/components/SubscribePanel";
 import { ProactivePanel } from "@/lib/proactive";
 
@@ -84,7 +84,7 @@ function AreaRow({ a, onShow }: { a: Area; onShow: () => void }) {
   return (
     <li className="py-3.5" data-testid="area-row">
       <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-start justify-between gap-3 text-left">
-        <span className="min-w-0"><span className="flex items-center gap-2 text-[16px] font-semibold tracking-[-0.01em]"><span aria-hidden className={"size-2 shrink-0 rounded-full " + LV_DOT[a.level]} />{a.name}</span>
+        <span className="min-w-0"><span className="flex items-center gap-2 text-[16px] font-semibold tracking-[-0.01em]">{a.name}</span>
           <AreaChips a={a} />
           {a.deescalated && <span className="mt-1.5 block text-[13px] text-ok-ink">Risiko menurun dari {a.deescalated.from} · {wib(a.deescalated.at)}</span>}</span>
         <span className="shrink-0 text-right"><Level l={a.level} /><span className="block text-[13px] tabular-nums text-subtle">{a.score}/100{a.trend === "naik" ? " ↑" : a.trend === "turun" ? " ↓" : ""}</span></span>

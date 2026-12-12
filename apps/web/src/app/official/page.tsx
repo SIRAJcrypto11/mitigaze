@@ -6,7 +6,7 @@ import { RefreshCw, Loader2, Satellite } from "lucide-react";
 import { useApp, RANK } from "@/lib/store";
 import { Publish } from "@/components/PublishAlert";
 import { ProactiveRunLog } from "@/lib/proactive";
-import { j, wib, ago, PageHead, Sec, Level, LV_DOT, AreaChips, CrossView, TYPE_LABEL, ROLE_LABEL, btnPri, btnSec, type Rep, type Hazards, type Brief, type Cross } from "@/lib/v3";
+import { j, wib, ago, PageHead, Sec, Level, AreaChips, CrossView, TYPE_LABEL, ROLE_LABEL, btnPri, btnSec, type Rep, type Hazards, type Brief, type Cross } from "@/lib/v3";
 
 interface Health { status: string; checks: { name: string; ok: boolean; latency_ms: number; detail?: unknown; error?: string }[]; time: string }
 interface Audit { id: string; role: string; role_label: string; action: string; target: string; details: Record<string, unknown> | null; created_at: string; display_name: string | null }
@@ -78,7 +78,7 @@ function Ops({ role, name }: { role: string; name: string | null }) {
           <Sec label="Area aktif · Indonesia" id="national-monitor" aside={hz ? ago(hz.generated_at) : undefined}>
             {!hz ? <div className="skel mt-3 h-24" /> : hz.active.length === 0 ? <p className="mt-3 text-[15px] text-muted">Tidak ada area Waspada ke atas saat ini.</p> : <ul className="mt-1 divide-y divide-line">{hz.active.slice(0, 10).map((a) => (
               <li key={a.key}><button onClick={() => showArea(a)} data-testid="ops-area-row" className="motion -mx-2 flex w-[calc(100%+16px)] items-start justify-between gap-3 rounded-lg px-2 py-3 text-left hover:bg-raised/70">
-                <span className="min-w-0"><span className="flex items-center gap-2 text-[16px] font-semibold tracking-[-0.01em]"><span aria-hidden className={"size-2 shrink-0 rounded-full " + LV_DOT[a.level]} />{a.name}</span><AreaChips a={a} /></span>
+                <span className="min-w-0"><span className="flex items-center gap-2 text-[16px] font-semibold tracking-[-0.01em]">{a.name}</span><AreaChips a={a} /></span>
                 <span className="shrink-0 text-right"><Level l={a.level} /><span className="block text-[13px] tabular-nums text-subtle">{a.score}/100</span></span></button></li>))}</ul>}
           </Sec>
         </div>

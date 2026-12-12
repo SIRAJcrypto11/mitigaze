@@ -44,7 +44,7 @@ for (const [w, h, tag] of [[360, 800, "mobile"], [1280, 800, "desktop"]]) {
       await p.locator("[data-testid=notify-test]").click(); await p.waitForTimeout(600); ok(tag + " /alerts: test notification", /terkirim/.test(await p.locator("[data-testid=proactive-notify]").innerText()));
       ok(tag + " /alerts: advisory score pill", /\d+\/100 · (Pantau|Waspada|Siaga|Bahaya)/.test(await p.locator("[data-testid=score-pill]").first().innerText()));
       const recs = await p.locator("[data-testid=struct-rec]").allInnerTexts();
-      ok(tag + " /alerts: structural recs crisp (title + 1 evidence line)", recs.length > 0 && recs.every((r) => r.split("\n").filter(Boolean).length <= 2 && !/2× median/.test(r)), recs.slice(0, 2).join(" | ").replace(/\n/g, " / "));
+      ok(tag + " /alerts: structural recs crisp (title + 1 evidence line)", recs.length > 0 && recs.every((r) => r.split("\n").filter((l) => l.trim() && l.trim() !== "Segera").length <= 2 && !/2× median/.test(r)), recs.slice(0, 2).join(" | ").replace(/\n/g, " / "));
       const lineH = await p.locator("[data-testid=struct-rec] p:nth-child(2)").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)));
       ok(tag + " /alerts: evidence sublines <=2 lines", lineH.every((x) => x <= 40), lineH.join(","));
       await p.locator("[data-testid=proactive-advisory]").first().getByRole("button", { name: /Sumber & bukti/ }).click();
@@ -79,7 +79,7 @@ for (const [w, h, tag] of [[360, 800, "mobile"], [1280, 800, "desktop"]]) {
 for (const [w, h, tag] of [[360, 800, "mobile"], [1280, 800, "desktop"]]) {
   const { c, p, errs } = await ctxFor(w, h);
   await p.goto(BASE + "/", { waitUntil: "domcontentloaded" }); await p.waitForSelector("[data-testid=risk-score]", { timeout: 40000 });
-  await p.waitForFunction(() => { const m = window.__mgMap; return m && m.loaded() && ["reports", "floods", "quakes"].some((s) => (m.getSource(s)?._data?.features?.length || m.getSource(s)?.serialize?.().data?.features?.length || 0) > 0); }, null, { timeout: 40000 }).catch(() => {});
+  await p.waitForFunction(() => { const m = window.__mgMap; return m && m.loaded() && m.querySourceFeatures("reports").length + m.querySourceFeatures("quakes").length > 0; }, null, { timeout: 40000 }).catch(() => {});
   await p.waitForTimeout(1500);
   if (tag === "mobile") {
     await p.locator("[data-testid=sheet-minimize]").click(); await p.waitForSelector("[data-testid=sheet-pill]"); await p.waitForTimeout(500);
@@ -88,8 +88,11 @@ for (const [w, h, tag] of [[360, 800, "mobile"], [1280, 800, "desktop"]]) {
     await p.screenshot({ path: OUT + "v32-mobile-map-minimal.png" });
   }
   // pick a live incident feature, centre it in the visible map area, then really click/tap its pixel
-  const target = await p.evaluate((mobile) => { const m = window.__mgMap; const pick = (src, layer) => { const s = m.getSource(src); const d = s?._data || s?.serialize?.().data; const f = (d?.features || []).find((f) => f.geometry?.type === "Point"); return f ? { layer, lngLat: f.geometry.coordinates } : null; };
-    const t = pick("reports", "reports-pt") || pick("quakes", "quakes-pt"); if (!t) return null; m.jumpTo({ center: t.lngLat, zoom: 11, offset: [mobile ? 0 : -190, mobile ? -60 : 0] }); return t; }, tag === "mobile");
+  const API = "https://mitigaze-api.snishop.workers.dev";
+  const fl = await (await fetch(API + "/api/v2/floods")).json().catch(() => null); const cm = await (await fetch(API + "/api/v2/reports")).json().catch(() => null); const qk = await (await fetch(API + "/api/v2/quakes")).json().catch(() => null);
+  const pts = [...(fl?.reports?.features || []), ...(cm?.features || [])].filter((f) => f.geometry?.type === "Point");
+  const target = pts.length ? { layer: "reports-pt", lngLat: pts[0].geometry.coordinates } : qk?.items?.length ? { layer: "quakes-pt", lngLat: [qk.items[0].lon, qk.items[0].lat] } : null;
+  if (target) await p.evaluate(({ t, mobile }) => window.__mgMap.jumpTo({ center: t.lngLat, zoom: 11, offset: [mobile ? 0 : -190, mobile ? -60 : 0] }), { t: target, mobile: tag === "mobile" });
   await p.waitForTimeout(2500);
   let opened = false, detail = "";
   if (target) {

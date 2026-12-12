@@ -53,8 +53,8 @@ export default function LaporPage() {
           <Sec label="1. Pilih lokasi">
             <div className="mt-3"><PinPicker pos={pos} onPick={setPos} /></div>
             <div className="mt-2 flex items-center gap-3">
-              <button onClick={gps} className={btnSec}>{locating ? <Loader2 className="size-4 animate-spin" /> : <LocateFixed className="size-4" strokeWidth={1.75} />}Pakai GPS</button>
-              <span className="min-w-0 font-mono text-[13px] tabular-nums text-muted" data-testid="coords">{pos ? pos.lat.toFixed(5) + ", " + pos.lon.toFixed(5) : "Ketuk peta untuk menaruh pin"}</span>
+              <button onClick={gps} className={btnSec + " shrink-0 whitespace-nowrap"}>{locating ? <Loader2 className="size-4 animate-spin" /> : <LocateFixed className="size-4" strokeWidth={1.75} />}Pakai GPS</button>
+              <span className="min-w-0 text-[14px] leading-snug tabular-nums text-muted" data-testid="coords">{pos ? pos.lat.toFixed(5) + ", " + pos.lon.toFixed(5) : "Ketuk peta untuk menaruh pin"}</span>
             </div>
           </Sec>
           <Sec label="2. Jenis kejadian">
