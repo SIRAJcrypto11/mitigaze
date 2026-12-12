@@ -1,0 +1,80 @@
+/* 84 — Safe Visual Polish CSS for mitigaze.id
+   Tambahkan ini tanpa mengubah logika atau data.
+   Fokus: hierarchy, keterbacaan, tema terang bersih.
+*/
+
+:root {
+  --bg: #F8FAFC;
+  --surface: #FFFFFF;
+  --border: #E2E8F0;
+  --text: #0F172A;
+  --text-secondary: #475569;
+  --normal: #10B981;
+  --waspada: #F59E0B;
+  --bahaya: #EF4444;
+  --info: #3B82F6;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: Inter, system-ui, sans-serif;
+}
+
+/* Status & Score lebih menonjol */
+.status-badge, [class*="status"], [class*="badge"] {
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+
+.score, [class*="score"] {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Card lebih bersih */
+.card, [class*="card"], .panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+/* Kurangi kepadatan teks */
+p, .description {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  max-width: 60ch;
+}
+
+/* Tombol utama */
+button.primary, .btn-primary, [class*="primary"] {
+  background: var(--info);
+  color: white;
+  border: none;
+  border-radius: 8px;
+  padding: 12px 20px;
+  font-weight: 600;
+  min-height: 48px;
+}
+
+/* Bottom nav tetap jelas */
+nav[role="navigation"], .bottom-nav {
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+/* Onboarding tidak terlalu mengganggu */
+.onboarding, [class*="guide"], [class*="tour"] {
+  opacity: 0.95;
+}
+
+/* Mobile */
+@media (max-width: 640px) {
+  .score { font-size: 1.75rem; }
+  button, .btn { min-height: 48px; }
+}
