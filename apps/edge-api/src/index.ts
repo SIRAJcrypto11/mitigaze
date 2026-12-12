@@ -227,12 +227,12 @@ on("GET", "/api/v1/living/status", async ({ env }) => livingSnapshot(env));
 // ---------- v4.4 public "Sistem Hidup" telemetry: real upstream probes (latency + HTTP status), pipeline runs, report counts. No PII, no secrets. ----------
 const PROBES: { key: string; label: string; url: string; role: string; docs: string }[] = [
   { key: "bmkg", label: "BMKG TEWS", url: "https://data.bmkg.go.id/DataMKG/TEWS/autogempa.json", role: "Gempa & peringatan", docs: "https://data.bmkg.go.id/gempabumi/" },
-  { key: "open_meteo", label: "Open-Meteo", url: "https://api.open-meteo.com/v1/forecast?latitude=-3.8&longitude=102.27&current=precipitation", role: "Hujan & tanah", docs: "https://open-meteo.com/" },
+  { key: "open_meteo", label: "Open-Meteo", url: "https://api.open-meteo.com/v1/forecast?latitude=-3.8&longitude=102.27&current=precipitation", role: "Prakiraan hujan & kelembapan tanah", docs: "https://open-meteo.com/" },
   { key: "glofas", label: "GloFAS v4", url: "https://flood-api.open-meteo.com/v1/flood?latitude=-3.8&longitude=102.27&daily=river_discharge&forecast_days=1", role: "Debit sungai", docs: "https://global-flood.emergency.copernicus.eu/" },
-  { key: "sentinel", label: "Copernicus CDSE", url: "https://stac.dataspace.copernicus.eu/v1/", role: "Sentinel-1/2", docs: "https://dataspace.copernicus.eu/" },
+  { key: "sentinel", label: "Copernicus CDSE", url: "https://stac.dataspace.copernicus.eu/v1/", role: "Citra Sentinel-1/2", docs: "https://dataspace.copernicus.eu/" },
   { key: "rainviewer", label: "RainViewer", url: "https://api.rainviewer.com/public/weather-maps.json", role: "Radar hujan", docs: "https://www.rainviewer.com/api.html" },
   { key: "petabencana", label: "PetaBencana.id", url: "https://data.petabencana.id/floods?admin=ID-JK&minimum_state=1", role: "Laporan banjir", docs: "https://petabencana.id/" },
-  { key: "openfreemap", label: "OpenFreeMap", url: "https://tiles.openfreemap.org/styles/liberty", role: "Peta & sungai", docs: "https://openfreemap.org/" },
+  { key: "openfreemap", label: "OpenFreeMap", url: "https://tiles.openfreemap.org/styles/liberty", role: "Peta dasar & jaringan sungai", docs: "https://openfreemap.org/" },
 ];
 async function probe(u: string): Promise<{ ok: boolean; status: number; ms: number }> {
   const t0 = Date.now();

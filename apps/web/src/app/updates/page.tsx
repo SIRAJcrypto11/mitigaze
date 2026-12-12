@@ -10,7 +10,8 @@ interface Status { last_run_at: string | null; next_run_at: string | null; alarm
 interface Living { heartbeat_at: string; sources: { key: string; label: string; state: string; last_sync: string | null }[]; latest_sentinel_scene: { id: string; acquired_at: string; platform: string | null } | null }
 interface Health { status: string; checks: { name: string; ok: boolean }[] }
 
-const VERSION = "v4.3";
+const VERSION = "v4.4";
+const V44_AT = process.env.NEXT_PUBLIC_V44_AT || "2026-12-12T19:10:00+07:00";
 const V43_AT = process.env.NEXT_PUBLIC_V43_AT || "2026-12-12T16:30:00+07:00";
 const V42_AT = process.env.NEXT_PUBLIC_V42_AT || "2026-12-12T15:00:00+07:00";
 const V41_AT = process.env.NEXT_PUBLIC_V41_AT || "2026-12-12T14:30:00+07:00";
@@ -27,6 +28,15 @@ type Tag = "AI Proaktif" | "Peta & Satelit" | "UX" | "Keamanan & Role" | "Data L
 const TAG_TONE: Record<Tag, string> = { "AI Proaktif": "text-accent", "Peta & Satelit": "text-info", UX: "text-ink", "Keamanan & Role": "text-alert-ink", "Data Live": "text-ok-ink" };
 interface Release { v: string; title: string; at: string; commit: string | null; tags: Tag[]; summary: string; changes: string[]; verified: string[] }
 const RELEASES: Release[] = [
+  { v: "v4.4", title: "Halaman Sistem hidup: bukti terbuka bahwa pipeline benar-benar berjalan", at: V44_AT, commit: "cbd6502", tags: ["Data Live", "UX"],
+    summary: "MitiGaze kini membuka bukti kerjanya sendiri. Halaman Sistem hidup menampilkan hasil probe langsung ke tujuh sumber resmi (BMKG, Open-Meteo, GloFAS, Copernicus, RainViewer, PetaBencana, OpenFreeMap) beserta latensi dan kode HTTP, jejak putaran pipeline proaktif 24 jam, serta hitungan laporan dan peringatan aktif.",
+    changes: [
+      "Endpoint publik GET /api/v4/status: probe nyata ke 7 sumber (bukan status statis), latensi per sumber, ringkasan hijau/kuning/merah, waktu edge, dan cache edge 60 detik.",
+      "Halaman /sistem-hidup: status ringkas, daftar sumber dengan tautan halaman resmi, jejak putaran pipeline (wilayah, anomali, notifikasi), dan hitungan laporan 7 hari.",
+      "Status tingkat risiko di panel titik kini berbentuk lencana berwarna dengan skala 0–100 yang jelas, jadi tingkat terbaca sebelum angkanya; teks sumber dan sumbu grafik dinaikkan ke 12 px agar terbaca di luar ruangan.",
+      "Tombol kecilkan panel HP dinamai ulang menjadi Kecilkan dengan sasaran sentuh 44 px; navigasi menambah menu Sistem.",
+    ],
+    verified: ["Diuji live: GET /api/v4/status mengembalikan 7/7 sumber hijau (BMKG 40 ms, Open-Meteo 66 ms, GloFAS 375 ms), halaman /sistem-hidup dimuat di 360 px dan 1280 px tanpa error konsol atau overflow, dan seluruh endpoint lama tetap 200."] },
   { v: "v4.3", title: "Hemat kuota: cache cerdas di peramban dan edge, 80–90% lebih sedikit permintaan", at: V43_AT, commit: null, tags: ["Data Live", "UX"],
     summary: "MitiGaze kini mengingat data publik sementara di peramban Anda dan di edge Cloudflare, sehingga berpindah antar tab, menggeser peta sedikit, atau banyak warga membuka area yang sama tidak lagi memanggil server berulang kali, dan kuota gratis Cloudflare tetap aman untuk aplikasi lain.",
     changes: [

@@ -1,9 +1,11 @@
 /* MitiGaze service worker: app shell precache, network-first API, offline fallback, Web Push. */
-const VERSION = "mg-v31";
-const SHELL = ["/", "/alerts", "/lapor", "/saya", "/updates", "/offline.html", "/manifest.webmanifest", "/icons/icon-192.png"];
+const VERSION = "mg-v33";
+const SHELL = ["/", "/alerts/", "/lapor/", "/saya/", "/updates/", "/sistem-hidup/", "/offline.html", "/manifest.webmanifest", "/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(VERSION + "-shell").then((c) => c.addAll(SHELL).catch(() => undefined)).then(() => self.skipWaiting()));
+  // cache each entry on its own: one missing file must never empty the whole precache
+  e.waitUntil(caches.open(VERSION + "-shell").then((c) => Promise.allSettled(SHELL.map((u) => c.add(new Request(u, { cache: "reload" })))))
+    .then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => !k.startsWith(VERSION)).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
@@ -13,7 +15,7 @@ self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  if (url.pathname.startsWith("/api/v1/") || url.pathname.startsWith("/health")) {
+  if (/^\/api\/v[1-4]\//.test(url.pathname) || url.pathname.startsWith("/health")) {
     e.respondWith(fetch(req).then((res) => { const copy = res.clone(); caches.open(VERSION + "-api").then((c) => c.put(req, copy)); return res; })
       .catch(() => caches.match(req).then((r) => r || new Response(JSON.stringify({ detail: "offline", delayed: true }), { status: 503, headers: { "Content-Type": "application/json" } }))));
     return;

@@ -3,7 +3,7 @@ import { SourceFooter } from "@/components/SourceLink";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
-import { Map, Bell, Megaphone, User, ShieldCheck, WifiOff, CheckCircle2, AlertTriangle, Info, CircleHelp } from "lucide-react";
+import { Map, Bell, Megaphone, User, ShieldCheck, WifiOff, CheckCircle2, AlertTriangle, Info, CircleHelp, Activity } from "lucide-react";
 import { OnboardingTour, startTour } from "./OnboardingTour";
 import { useApp, RANK } from "@/lib/store";
 import { BrandMark, Wordmark } from "./BrandMark";
@@ -17,6 +17,7 @@ const NAV = [
   { href: "/", label: "Peta", icon: Map },
   { href: "/alerts", label: "Peringatan", icon: Bell },
   { href: "/lapor", label: "Lapor", icon: Megaphone },
+  { href: "/sistem-hidup", label: "Sistem", icon: Activity },
   { href: "/saya", label: "Profil", icon: User },
 ];
 
@@ -62,7 +63,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-[90] focus:m-2 focus:rounded-md focus:bg-surface focus:p-3">Lewati ke konten</a>
       {/* Desktop rail */}
       <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col border-r border-line bg-canvas lg:flex">
-        <div className="flex h-14 items-center justify-between border-b border-line px-4"><Link href="/" className="flex items-center gap-2.5"><BrandMark size={26} /><Wordmark /></Link><span className="flex items-center gap-0.5"><Link href="/updates" data-testid="version-pill" aria-label="Pembaruan v4.3" className={"motion rounded-full px-2 py-0.5 font-mono text-[11px] ring-1 ring-inset ring-line hover:bg-raised " + (path.startsWith("/updates") ? "text-accent" : "text-muted")}>v4.3</Link><button onClick={() => startTour()} aria-label="Panduan · Mulai panduan halaman ini" title="Panduan · Mulai panduan halaman ini" data-testid="tour-btn" className="motion inline-flex size-9 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-ink"><CircleHelp className="size-[18px]" strokeWidth={SW} /></button><button onClick={() => setAbout(true)} aria-label="Tentang MitiGaze" title="Tentang MitiGaze" data-testid="about-btn" className="motion -mr-2 inline-flex size-9 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-ink"><Info className="size-[18px]" strokeWidth={SW} /></button></span></div>
+        <div className="flex h-14 items-center justify-between border-b border-line px-4"><Link href="/" className="flex items-center gap-2.5"><BrandMark size={26} /><Wordmark /></Link><span className="flex items-center gap-0.5"><Link href="/updates" data-testid="version-pill" aria-label="Pembaruan v4.4" className={"motion rounded-full px-2 py-0.5 font-mono text-[11px] ring-1 ring-inset ring-line hover:bg-raised " + (path.startsWith("/updates") ? "text-accent" : "text-muted")}>v4.4</Link><button onClick={() => startTour()} aria-label="Panduan · Mulai panduan halaman ini" title="Panduan · Mulai panduan halaman ini" data-testid="tour-btn" className="motion inline-flex size-9 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-ink"><CircleHelp className="size-[18px]" strokeWidth={SW} /></button><button onClick={() => setAbout(true)} aria-label="Tentang MitiGaze" title="Tentang MitiGaze" data-testid="about-btn" className="motion -mr-2 inline-flex size-9 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-ink"><Info className="size-[18px]" strokeWidth={SW} /></button></span></div>
         <nav className="flex-1 space-y-0.5 p-2" aria-label="Navigasi utama">
           {items.map(({ href, label, icon: Icon }) => (
             <Link key={href} href={href} aria-current={active(href) ? "page" : undefined}
@@ -82,7 +83,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* Mobile header */}
         <header className={"sticky top-0 z-40 h-12 items-center justify-between border-b border-line bg-canvas px-3 lg:hidden " + (isMap ? "hidden" : "flex")}>
           <Link href="/" className="flex items-center gap-2"><BrandMark size={22} /><Wordmark /></Link>
-          <div className="flex items-center gap-2"><Link href="/updates" data-testid="version-pill-m" className="flex h-11 items-center font-mono text-[11px] text-muted"><span className="rounded-full px-2 py-0.5 ring-1 ring-inset ring-line">v4.3</span></Link>{online ? <LivingPulse variant="inline" /> : <span className="flex items-center gap-2 text-xs text-muted"><span className="size-2 rounded-full bg-danger-dot" />Offline</span>}<button onClick={() => startTour()} aria-label="Panduan · Mulai panduan halaman ini" data-testid="tour-btn-m" className="motion inline-flex size-11 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-ink"><CircleHelp className="size-5" strokeWidth={SW} /></button><button onClick={() => setAbout(true)} aria-label="Tentang MitiGaze" data-testid="about-btn-m" className="motion -mr-2 inline-flex size-11 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-ink"><Info className="size-5" strokeWidth={SW} /></button></div>
+          <div className="flex items-center gap-2"><Link href="/updates" data-testid="version-pill-m" className="flex h-11 items-center font-mono text-[11px] text-muted"><span className="rounded-full px-2 py-0.5 ring-1 ring-inset ring-line">v4.4</span></Link><span className="max-[379px]:hidden">{online ? <LivingPulse variant="inline" /> : <span className="flex items-center gap-2 text-xs text-muted"><span className="size-2 rounded-full bg-danger-dot" />Offline</span>}</span><button onClick={() => startTour()} aria-label="Panduan · Mulai panduan halaman ini" data-testid="tour-btn-m" className="motion inline-flex size-11 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-ink"><CircleHelp className="size-5" strokeWidth={SW} /></button><button onClick={() => setAbout(true)} aria-label="Tentang MitiGaze" data-testid="about-btn-m" className="motion -mr-2 inline-flex size-11 items-center justify-center rounded-md text-muted hover:bg-raised hover:text-ink"><Info className="size-5" strokeWidth={SW} /></button></div>
         </header>
         {!online && (
           <div role="status" data-testid="offline-banner" className="flex items-center gap-2 border-b border-line bg-raised px-3 py-2 text-sm text-warning">

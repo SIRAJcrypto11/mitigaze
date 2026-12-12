@@ -2,13 +2,13 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Search, Layers, LocateFixed, X, ChevronUp, ChevronDown, Megaphone, Loader2, Activity, CircleHelp, Satellite, Waves, LifeBuoy, Camera, MapPin } from "lucide-react";
+import { Search, Layers, LocateFixed, X, ChevronUp, ChevronDown, Megaphone, Loader2, Activity, CircleHelp, Satellite, Waves, LifeBuoy, Camera, MapPin, ShieldCheck } from "lucide-react";
 import { startTour } from "@/components/OnboardingTour";
 import type { Basemap, Overlay, FC, Picked } from "@/components/LiveMap";
 import { API_ORIGIN } from "@/lib/api";
 import { cachedLoad, ttlForPath, snapQuery, visibleInterval } from "@/lib/cache";
 import { BrandMark } from "@/components/BrandMark";
-import { ProactiveChip } from "@/lib/proactive";
+import { ProactiveChip, useProactive, SEV_PILL, SEV_DOT, sevLabel } from "@/lib/proactive";
 import { PhotoBadge } from "@/lib/photo";
 import { openAbout } from "@/components/About";
 import { HydroPreview } from "@/components/HydroFusion";
@@ -38,7 +38,13 @@ const get = async <T,>(path: string, force = false): Promise<T> => { const load 
 const wib = (iso?: string | null, withDate = false) => iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", ...(withDate ? { day: "numeric", month: "short" } : {}) }).replace(".", ":") + " WIB" : "—";
 const ago = (iso?: string | null) => { if (!iso) return "—"; const s = (Date.now() - Date.parse(iso)) / 1000; return s < 90 ? "baru saja" : s < 3600 ? Math.round(s / 60) + " mnt lalu" : s < 86400 ? Math.round(s / 3600) + " jam lalu" : Math.round(s / 86400) + " hari lalu"; };
 const DOT: Record<Lvl, string> = { normal: "bg-ok", waspada: "bg-warn", siaga: "bg-alert", bahaya: "bg-danger" };
-const TXT: Record<Lvl, string> = { normal: "text-ok-ink", waspada: "text-warn-ink", siaga: "text-alert-ink", bahaya: "text-danger" };
+/* severity badge: semantic tint + ring, so the level reads before the number */
+const BADGE: Record<Lvl, string> = {
+  normal: "bg-success/10 text-success ring-success/30",
+  waspada: "bg-warning-dot/15 text-warning ring-warning-dot/40",
+  siaga: "bg-alert/15 text-alert-ink ring-alert/40",
+  bahaya: "bg-danger/10 text-danger ring-danger/40",
+};
 const DEFAULT = { lat: -6.225, lon: 106.87 };
 type Tab = "ringkas" | "cuaca" | "gempa";
 const TABS: [Tab, string][] = [["ringkas", "Ringkasan"], ["cuaca", "Cuaca & skor"], ["gempa", "Gempa"]];
@@ -145,6 +151,8 @@ export default function PetaPage() {
         </div>
       </div>
 
+      <AlertBanner onSee={(lat, lon) => go(lat, lon, 11)} />
+
       <MapLegend open={legendOpen} onOpenChange={setLegendOpen} lat={pt.lat} lon={pt.lon} basemap={basemap} ov={ov} onToggle={(k) => setOv((v) => ({ ...v, [k]: !v[k] }))} />
       {layersOpen && (
         <div className="float appear absolute inset-x-0 bottom-[calc(var(--nav-h)+var(--safe-b))] z-30 max-h-[70dvh] overflow-y-auto rounded-t-2xl bg-surface p-3 lg:inset-x-auto lg:bottom-auto lg:right-[600px] lg:top-[68px] lg:w-[320px] lg:rounded-xl" data-testid="layer-panel">
@@ -178,7 +186,7 @@ export default function PetaPage() {
           if (dy > 48) { if (expanded) setExpanded(false); else setMinimized(true); } else if (dy < -48) setExpanded(true); }}>
         <div className="relative flex h-7 shrink-0 items-center justify-center lg:hidden">
           <button onClick={() => setExpanded((x) => !x)} aria-label={expanded ? "Ciutkan panel" : "Buka detail"} className="flex h-7 w-24 touch-none items-center justify-center"><span className="h-1 w-10 rounded-full bg-line" /></button>
-          <button onClick={() => { setExpanded(false); setMinimized(true); }} data-testid="sheet-minimize" aria-label="Minimalkan panel" className="absolute right-1 top-0 flex h-11 items-center gap-1 px-2 text-[12px] font-medium text-muted"><ChevronDown className="size-4" strokeWidth={SW} />Minimal</button>
+          <button onClick={() => { setExpanded(false); setMinimized(true); }} data-testid="sheet-minimize" aria-label="Kecilkan panel ke bilah ringkas" className="absolute right-1 top-0 flex h-11 items-center gap-1 px-2 text-[13px] font-medium text-muted"><ChevronDown className="size-4" strokeWidth={SW} />Kecilkan</button>
         </div>
         {sel ? (
           <div className="sheet-scroll min-h-0 flex-1 px-4 pb-4 lg:pt-4"><FeatureDetail sel={sel} onClose={() => setSel(null)} onInspect={(lat, lon) => { go(lat, lon, 13); setTab("ringkas"); }} /></div>
@@ -211,10 +219,11 @@ function Header({ info, loading, err, lvl, onRetry, expanded, onExpand }: { info
         </div>
         <div className="shrink-0 text-right">
           <p className="font-mono text-[28px] font-medium leading-none tabular-nums" data-testid="risk-score">{Math.round(info.risk.score)}<span className="text-sm text-subtle">/100</span></p>
-          <p className={"mt-1 inline-flex items-center gap-1.5 text-sm font-medium " + TXT[lvl]}><span className={"size-2 rounded-full " + DOT[lvl]} />{info.risk.label}</p>
+          <p data-testid="risk-level" className={"mt-1.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[13px] font-semibold ring-1 ring-inset " + BADGE[lvl]}><span aria-hidden className={"size-2 rounded-full " + DOT[lvl]} />{info.risk.label}</p>
+          <p className="mt-1 text-[12px] text-subtle">0 aman · 100 paling berisiko</p>
         </div>
       </div>
-      <p className="mt-2 text-[15px] leading-snug text-ink">{info.ai.headline}{loading && <Loader2 className="ml-1 inline size-3.5 animate-spin text-muted" />}</p>
+      <p className="mt-2 text-[16px] leading-snug text-ink">{info.ai.headline}{loading && <Loader2 className="ml-1 inline size-3.5 animate-spin text-muted" />}</p>
       <dl className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-line text-center">
         <Stat k="Hujan kini" v={w ? w.current.precipitation_mm.toFixed(1) : "—"} u="mm/jam" s={src("open-meteo", ll)} />
         <Stat k="6 jam ke depan" v={w ? w.next6h_mm.toFixed(1) : "—"} u="mm" s={info.bmkg ? src("bmkg", ll) : src("open-meteo", ll)} />
@@ -237,14 +246,14 @@ function Details({ info, tab, quakes, quakeAt, onQuake }: { info: Point; tab: Ta
           <div className="mt-2 flex h-16 items-end gap-[2px]" aria-label="Grafik curah hujan per jam">
             {hours.map((h) => <div key={h.time} title={h.time.slice(11, 16) + " · " + h.mm + " mm"} className="flex-1 rounded-t-[2px] bg-accent/80" style={{ height: Math.max(2, (h.mm / max) * 64) + "px", opacity: h.mm ? 1 : 0.25 }} />)}
           </div>
-          <div className="mt-1 flex justify-between font-mono text-[11px] text-subtle"><span>{hours[0].time.slice(11, 16)}</span><span>maks {max === 1 && !hours.some((h) => h.mm) ? "0" : max.toFixed(1)} mm</span><span>{hours.at(-1)!.time.slice(11, 16)}</span></div>
+          <div className="mt-1 flex justify-between font-mono text-[12px] text-subtle"><span>{hours[0].time.slice(11, 16)}</span><span>maks {max === 1 && !hours.some((h) => h.mm) ? "0" : max.toFixed(1)} mm</span><span>{hours.at(-1)!.time.slice(11, 16)}</span></div>
         </section>
       )}
       {tab === "cuaca" && <section>
         <H t="Komposisi skor" s={"dihitung " + wib(info.risk.computed_at)} />
         <table className="mt-2 w-full text-left text-[13px]"><tbody>
-          {info.risk.factors.map((f) => <tr key={f.key} className="border-t border-line align-top"><td className="py-2 pr-2"><span className="block">{f.label}</span><span className="block text-[12px] text-muted">{f.value}</span><span className="block text-[11px] text-subtle"><SourceLink s={resolveSource(f.source + " " + f.key + " " + f.label, ll)} label={f.source} className="font-normal" testId="factor-src" />{f.at ? " · " + ago(f.at) : ""}</span></td>
-            <td className="py-2 text-right font-mono tabular-nums"><span className="block">{f.contribution.toFixed(1)}</span><span className="block text-[11px] text-subtle">bobot {f.weight}%</span></td></tr>)}
+          {info.risk.factors.map((f) => <tr key={f.key} className="border-t border-line align-top"><td className="py-2 pr-2"><span className="block">{f.label}</span><span className="block text-[12px] text-muted">{f.value}</span><span className="block text-[12px] text-subtle"><SourceLink s={resolveSource(f.source + " " + f.key + " " + f.label, ll)} label={f.source} className="font-normal" testId="factor-src" />{f.at ? " · " + ago(f.at) : ""}</span></td>
+            <td className="py-2 text-right font-mono tabular-nums"><span className="block">{f.contribution.toFixed(1)}</span><span className="block text-[12px] text-subtle">bobot {f.weight}%</span></td></tr>)}
         </tbody></table>
         <p className="mt-1 text-[12px] text-subtle">{info.risk.method}</p>
         {info.sources_down.length > 0 && <p className="mt-1 text-[12px] text-warn-ink">Sumber tertunda: {info.sources_down.join(", ")}. Bobot dinormalisasi.</p>}
@@ -252,7 +261,7 @@ function Details({ info, tab, quakes, quakeAt, onQuake }: { info: Point; tab: Ta
       {tab === "cuaca" && info.bmkg && (
         <section>
           <H t={"Prakiraan BMKG · " + info.bmkg.desa} s={<><SourceLink s={src("bmkg", ll)} className="font-normal" /> · {ago(info.bmkg.fetched_at)}</>} />
-          <ul className="mt-2 grid grid-cols-4 gap-2">{info.bmkg.next.slice(0, 8).map((n) => <li key={n.local_datetime} className="rounded-md bg-raised px-2 py-1.5"><span className="block font-mono text-[11px] text-muted">{n.local_datetime.slice(11, 16)}</span><span className="block truncate text-[12px]">{n.desc}</span><span className="block font-mono text-[11px] text-subtle">{n.tp_mm} mm · {n.temp_c}°</span></li>)}</ul>
+          <ul className="mt-2 grid grid-cols-4 gap-2">{info.bmkg.next.slice(0, 8).map((n) => <li key={n.local_datetime} className="rounded-md bg-raised px-2 py-1.5"><span className="block font-mono text-[11px] text-muted">{n.local_datetime.slice(11, 16)}</span><span className="block truncate text-[12px]">{n.desc}</span><span className="block font-mono text-[12px] text-subtle">{n.tp_mm} mm · {n.temp_c}°</span></li>)}</ul>
         </section>
       )}
       {tab === "ringkas" && <section>
@@ -269,7 +278,7 @@ function Details({ info, tab, quakes, quakeAt, onQuake }: { info: Point; tab: Ta
           <span className="min-w-0 flex-1"><span className="block truncate text-[13px]">{x.location}</span><span className="block text-[12px] text-muted">{wib(x.occurred_at, true)} · {x.depth_km} km · {x.tsunami?.toLowerCase().includes("tidak") ? "tidak berpotensi tsunami" : x.tsunami || (x.felt ? "dirasakan" : "")}</span></span></button><SourceBadge s={featureSource("quakes", x as unknown as Record<string, unknown>, [x.lon, x.lat]).primary} className="shrink-0" /></li>)}</ul>
       </section>}
       
-      <p className="text-[11px] leading-relaxed text-subtle"><SourceFooter p={ll} /> MitiGaze bukan pengganti peringatan resmi BMKG/BNPB/BPBD. Respons {info.timings_ms} ms.</p>
+      <p className="text-[12px] leading-relaxed text-subtle"><SourceFooter p={ll} /> MitiGaze bukan pengganti peringatan resmi BMKG/BNPB/BPBD. Respons {info.timings_ms} ms.</p>
     </div>
   );
 }
@@ -373,6 +382,36 @@ function MitigationFull({ m, n, ll }: { m: Mitigation; n: (x: number | null | un
             <p className="mt-0.5 text-[13px] leading-snug text-muted tabular-nums">{r.evidence.replace(/(\d)\.(\d)/g, "$1,$2")}</p><p className="mt-1 text-[14px] leading-snug">{r.action}</p></li>))}</ol>
       )}
       <p className="mt-3 text-[12px] leading-relaxed text-subtle"><SourceLink s={src("open-meteo-elevation", ll)} label={m.elevation_source} className="font-normal" /> · <SourceLink s={src("glofas", ll)} label="GloFAS 365 hari" className="font-normal" /> · <SourceLink s={src("open-meteo", ll)} label="Open-Meteo 7 hari" className="font-normal" /> · <SourceLink s={src("bmkg", ll)} className="font-normal" /> · <SourceLink s={src("petabencana", ll)} className="font-normal" />. Rekomendasi indikatif untuk perencanaan, bukan kajian teknis.</p>
+    </div>
+  );
+}
+
+/** Plan 71 level 2–3: a live alert that stays visible with two clear actions.
+    Siaga/Bahaya only, one per advisory per session, never blocks the map controls. */
+function AlertBanner({ onSee }: { onSee: (lat: number, lon: number) => void }) {
+  const { feed } = useProactive();
+  const [ack, setAck] = useState<string[]>(() => { try { return JSON.parse(sessionStorage.getItem("mg:adv-ack") || "[]"); } catch { return []; } });
+  const top = feed?.advisories?.find((a) => (a.severity === "bahaya" || a.severity === "siaga") && !ack.includes(a.id));
+  if (!top) return null;
+  const dismiss = () => { const next = [...ack, top.id]; setAck(next); try { sessionStorage.setItem("mg:adv-ack", JSON.stringify(next)); } catch {} };
+  return (
+    <div role="status" data-testid="alert-banner" className="float appear absolute inset-x-3 top-[104px] z-30 rounded-xl bg-surface p-3 lg:inset-x-auto lg:right-[400px] lg:top-3 lg:w-[360px]">
+      <div className="flex items-start gap-2.5">
+        <span aria-hidden className={"mt-1 size-2.5 shrink-0 rounded-full " + SEV_DOT[top.severity]} />
+        <div className="min-w-0 flex-1">
+          <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <span className={"rounded px-1.5 py-0.5 text-[12px] font-semibold " + SEV_PILL[top.severity]}>{sevLabel(top.severity)}</span>
+            <span className="truncate text-[14px] font-semibold">{top.region_name}</span>
+            <span className="font-mono text-[12px] tabular-nums text-subtle">{top.confidence_score}/100</span>
+          </p>
+          <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-muted">{top.headline}</p>
+        </div>
+        <button onClick={dismiss} aria-label="Tutup peringatan" className="-mr-1 -mt-1 flex size-8 shrink-0 items-center justify-center rounded-md text-muted hover:bg-raised"><X className="size-4" strokeWidth={SW} /></button>
+      </div>
+      <div className="mt-2 flex gap-2">
+        <button onClick={() => { onSee(top.lat, top.lon); dismiss(); }} className="h-10 flex-1 rounded-lg bg-ink text-[13px] font-medium text-surface">Lihat area</button>
+        <button onClick={dismiss} className="h-10 flex-1 rounded-lg text-[13px] font-medium text-ink ring-1 ring-inset ring-line hover:bg-raised"><ShieldCheck className="mr-1 inline size-4" strokeWidth={SW} />Saya aman</button>
+      </div>
     </div>
   );
 }
