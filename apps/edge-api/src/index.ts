@@ -223,6 +223,46 @@ on("GET", "/api/v1/ai/insight/daily", async ({ env }) => { const d = await daily
 on("GET", "/api/v1/ai/report/{id}", async ({ env, p, m }) => { need(p, "volunteer"); return assessReport(env, m[1]); });
 on("POST", "/api/v1/ai/override", async ({ env, p, body }) => { need(p, "official"); const b = await body(); if (!(b.risk_level in LEVEL_NUM)) throw new HttpError(422, "Level tidak valid"); const note = String(b.note || "").replace(/<[^>]*>/g, "").slice(0, 200); await run(env, "INSERT INTO ai_overrides(adm4, risk_level, note, created_at) VALUES (?,?,?,?)", b.adm4, b.risk_level, note, now()); await audit(env, p, "ai.override", b.adm4, { risk_level: b.risk_level }); return { ok: true, risk_level: b.risk_level, note }; });
 on("GET", "/api/v1/living/status", async ({ env }) => livingSnapshot(env));
+
+// ---------- v4.4 public "Sistem Hidup" telemetry: real upstream probes (latency + HTTP status), pipeline runs, report counts. No PII, no secrets. ----------
+const PROBES: { key: string; label: string; url: string; role: string; docs: string }[] = [
+  { key: "bmkg", label: "BMKG TEWS", url: "https://data.bmkg.go.id/DataMKG/TEWS/autogempa.json", role: "Gempa & peringatan", docs: "https://data.bmkg.go.id/gempabumi/" },
+  { key: "open_meteo", label: "Open-Meteo", url: "https://api.open-meteo.com/v1/forecast?latitude=-3.8&longitude=102.27&current=precipitation", role: "Hujan & tanah", docs: "https://open-meteo.com/" },
+  { key: "glofas", label: "GloFAS v4", url: "https://flood-api.open-meteo.com/v1/flood?latitude=-3.8&longitude=102.27&daily=river_discharge&forecast_days=1", role: "Debit sungai", docs: "https://global-flood.emergency.copernicus.eu/" },
+  { key: "sentinel", label: "Copernicus CDSE", url: "https://stac.dataspace.copernicus.eu/v1/", role: "Sentinel-1/2", docs: "https://dataspace.copernicus.eu/" },
+  { key: "rainviewer", label: "RainViewer", url: "https://api.rainviewer.com/public/weather-maps.json", role: "Radar hujan", docs: "https://www.rainviewer.com/api.html" },
+  { key: "petabencana", label: "PetaBencana.id", url: "https://data.petabencana.id/floods?admin=ID-JK&minimum_state=1", role: "Laporan banjir", docs: "https://petabencana.id/" },
+  { key: "openfreemap", label: "OpenFreeMap", url: "https://tiles.openfreemap.org/styles/liberty", role: "Peta & sungai", docs: "https://openfreemap.org/" },
+];
+async function probe(u: string): Promise<{ ok: boolean; status: number; ms: number }> {
+  const t0 = Date.now();
+  try { const r = await fetch(u, { headers: { "User-Agent": "MitiGaze-Status/4.4 (+https://mitigaze.id)", Accept: "application/json" }, signal: AbortSignal.timeout(4500) }); try { await r.body?.cancel(); } catch {} return { ok: r.ok, status: r.status, ms: Date.now() - t0 }; }
+  catch { return { ok: false, status: 0, ms: Date.now() - t0 }; }
+}
+on("GET", "/api/v4/status", async ({ env }) => {
+  const t0 = Date.now(); const checked = new Date().toISOString();
+  const [probes, living, runs, runs24, rep, adv] = await Promise.all([
+    Promise.all(PROBES.map(async (p) => { const r = await probe(p.url); return { key: p.key, label: p.label, role: p.role, docs: p.docs, ok: r.ok, http: r.status, latency_ms: r.ms, state: r.ok ? (r.ms > 2500 ? "lambat" : "hijau") : "merah" }; })),
+    livingSnapshot(env).catch(() => null),
+    all(env, "SELECT started_at, finished_at, trigger_type, regions_scanned, anomalies_detected, validated_count, notifications_emitted, engine_mode, status FROM proactive_runs ORDER BY started_at DESC LIMIT 8").catch(() => []),
+    one(env, "SELECT count(*) n FROM proactive_runs WHERE started_at > ?", ago(24 * H)).catch(() => null),
+    all(env, "SELECT status, count(*) n FROM reports WHERE created_at > ? GROUP BY status", ago(7 * 86400_000)).catch(() => []),
+    all(env, "SELECT severity, count(*) n FROM proactive_advisories WHERE status<>'selesai' GROUP BY severity").catch(() => []),
+  ]);
+  const ai = aiStatus(env) as any;
+  const up = probes.filter((p) => p.ok).length;
+  return {
+    version: "4.4", checked_at: checked, edge_ms: Date.now() - t0, runtime: "Cloudflare Workers + Durable Object (SQLite)",
+    summary: { upstream_ok: up, upstream_total: probes.length, state: up === probes.length ? "hijau" : up >= probes.length - 2 ? "kuning" : "merah" },
+    upstreams: probes,
+    ai: { mode: ai?.mode ?? null, label: ai?.label ?? null, breaker: ai?.breaker?.state ?? null },
+    heartbeat_at: (living as any)?.heartbeat_at ?? null, loop: (living as any)?.loop ?? null, latest_scene: (living as any)?.latest_sentinel_scene ?? null,
+    pipeline: { runs_24h: Number((runs24 as any)?.n || 0), recent: runs },
+    reports_7d: Object.fromEntries((rep as any[]).map((r) => [r.status, Number(r.n)])),
+    advisories_active: Object.fromEntries((adv as any[]).map((r) => [r.severity, Number(r.n)])),
+  };
+});
+
 on("GET", "/api/v1/area/{adm4}/status", async ({ env, m }) => areaStatus(env, m[1]));
 on("GET", "/api/v1/area/{adm4}/history", async ({ env, m }) => ({ items: await all(env, "SELECT from_level, to_level, direction, reason, actor, message, created_at FROM area_events WHERE adm4=? ORDER BY created_at DESC LIMIT 30", m[1]) }));
 on("POST", "/api/v1/area/{adm4}/deescalate", async ({ env, p, m, body }) => {
@@ -620,6 +660,7 @@ const EDGE_RULES: [RegExp, Pol][] = [
   [/^\/api\/v3\/auth\/sso-status$/, { maxAge: 600, sMax: 900 }],
   [/^\/api\/v3\/(hazards|briefing)$/, { maxAge: 120, sMax: 180, swr: 300 }],
   [/^\/api\/v2\/proactive\/(feed|status)$/, { maxAge: 60, sMax: 90, swr: 180 }],
+  [/^\/api\/v4\/status$/, { maxAge: 60, sMax: 90, swr: 180 }],
   [/^\/api\/v2\/search$/, { maxAge: 3600, sMax: 86400, swr: 86400 }],
 ];
 const edgePolicy = (path: string): Pol | null => { for (const [re, p] of EDGE_RULES) if (re.test(path)) return p; return null; };
