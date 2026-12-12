@@ -1,73 +1,95 @@
 "use client";
-import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
-import { LocateFixed, Loader2, CheckCircle2 } from "lucide-react";
+import { LocateFixed, Loader2, CloudOff } from "lucide-react";
 import { API_ORIGIN } from "@/lib/api";
+import { enqueue, listQueued, flushQueue } from "@/lib/offlineQueue";
+import { j, wib, ago, PageHead, Sec, CrossView, TYPE_LABEL, btnPri, btnSec, field, type Rep } from "@/lib/v3";
 
-const TYPES = [["banjir", "Banjir"], ["genangan", "Genangan"], ["longsor", "Longsor"], ["pohon_tumbang", "Pohon tumbang"], ["jalan_putus", "Jalan putus"], ["lainnya", "Lainnya"]] as const;
-type Rep = { id: string; geometry: { coordinates: [number, number] }; properties: { type: string; depth_cm: number | null; text: string | null; created_at: string; source: string } };
-const wib = (iso: string) => new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(".", ":") + " WIB";
+const PinPicker = dynamic(() => import("@/components/PinPicker"), { ssr: false, loading: () => <div className="skel h-56 w-full" /> });
+const TYPES = ["banjir", "genangan", "longsor", "gempa", "pohon_tumbang", "jalan_putus", "lainnya"];
+type Feed = { id: string; geometry: { coordinates: [number, number] }; properties: { type: string; depth_cm: number | null; text: string | null; created_at: string; status?: string; verdict?: string | null } };
+const STATUS: Record<string, string> = { pending: "menunggu verifikasi", field_confirmed: "dikonfirmasi relawan", verified: "terverifikasi", flagged: "ditandai petugas", resolved: "selesai" };
+const mine = (): string[] => { try { return JSON.parse(localStorage.getItem("mg:myreports") || "[]"); } catch { return []; } };
+const send = async (p: Record<string, unknown>) => { const r = await j<Rep>("/api/v2/reports", { method: "POST", json: p }); localStorage.setItem("mg:myreports", JSON.stringify([r.id, ...mine().filter((x) => x !== r.id)].slice(0, 20))); return r; };
 
 export default function LaporPage() {
   const [pos, setPos] = useState<{ lat: number; lon: number } | null>(null);
-  const [type, setType] = useState<string>("");
-  const [depth, setDepth] = useState(""); const [desc, setDesc] = useState("");
+  const [type, setType] = useState(""); const [depth, setDepth] = useState(""); const [desc, setDesc] = useState("");
   const [busy, setBusy] = useState(false); const [locating, setLocating] = useState(false);
-  const [err, setErr] = useState<string | null>(null); const [done, setDone] = useState<string | null>(null);
-  const [feed, setFeed] = useState<Rep[] | null>(null); const [pbCount, setPbCount] = useState<number | null>(null);
+  const [err, setErr] = useState<string | null>(null); const [done, setDone] = useState<Rep | null>(null); const [queuedMsg, setQueuedMsg] = useState<string | null>(null);
+  const [feed, setFeed] = useState<Feed[] | null>(null); const [my, setMy] = useState<Rep[]>([]); const [queued, setQueued] = useState(0);
 
   const load = useCallback(() => {
-    fetch(API_ORIGIN + "/api/v2/reports").then((r) => r.json()).then((d) => setFeed(d.features)).catch(() => setFeed([]));
-    fetch(API_ORIGIN + "/api/v2/floods").then((r) => r.json()).then((d) => setPbCount(d.reports.features.length)).catch(() => undefined);
+    fetch(API_ORIGIN + "/api/v2/reports").then((r) => r.json()).then((d) => setFeed(d.features)).catch(() => setFeed((f) => f ?? []));
+    const ids = mine(); if (ids.length) j<{ items: Rep[] }>("/api/v3/reports/lookup?ids=" + ids.join(",")).then((d) => setMy(d.items.sort((a, b) => b.created_at.localeCompare(a.created_at)))).catch(() => undefined);
+    listQueued().then((q) => setQueued(q.length)).catch(() => undefined);
   }, []);
+  const flush = useCallback(async () => { if (!navigator.onLine) return; const n = await flushQueue(async (p) => { await send(p); }).catch(() => 0); if (n) { setQueuedMsg(n + " laporan dari antrean offline terkirim."); load(); } }, [load]);
   useEffect(() => {
     const u = new URLSearchParams(location.search); const lat = Number(u.get("lat")), lon = Number(u.get("lon"));
-    if (lat && lon) setPos({ lat, lon }); load();
-  }, [load]);
-  const gps = () => { setLocating(true); setErr(null); navigator.geolocation?.getCurrentPosition((p) => { setLocating(false); setPos({ lat: p.coords.latitude, lon: p.coords.longitude }); }, () => { setLocating(false); setErr("Lokasi tidak bisa dibaca. Izinkan akses lokasi, atau pilih titik dari peta."); }, { enableHighAccuracy: true, timeout: 12000 }); };
+    if (lat && lon) setPos({ lat, lon }); load(); flush();
+    window.addEventListener("online", flush); const t = setInterval(load, 30_000);
+    return () => { window.removeEventListener("online", flush); clearInterval(t); };
+  }, [load, flush]);
+  const gps = () => { setLocating(true); setErr(null); navigator.geolocation?.getCurrentPosition((p) => { setLocating(false); setPos({ lat: +p.coords.latitude.toFixed(5), lon: +p.coords.longitude.toFixed(5) }); }, () => { setLocating(false); setErr("Lokasi tidak terbaca. Izinkan akses lokasi atau ketuk titik di peta."); }, { enableHighAccuracy: true, timeout: 12000 }); };
   const submit = async () => {
-    if (!pos) { setErr("Tentukan lokasi dulu: pakai GPS atau pilih titik di peta."); return; }
+    if (!pos) { setErr("Tentukan lokasi: pakai GPS atau ketuk peta."); return; }
     if (!type) { setErr("Pilih jenis kejadian."); return; }
-    setBusy(true); setErr(null);
+    setBusy(true); setErr(null); setDone(null); setQueuedMsg(null);
+    const payload = { lat: pos.lat, lon: pos.lon, type, depth_cm: depth || null, description: desc, client_id: crypto.randomUUID() };
+    const offline = async () => { await enqueue({ ...payload, queued_at: new Date().toISOString() }); setQueued((q) => q + 1); setQueuedMsg("Tersimpan di perangkat. Terkirim otomatis saat online."); setType(""); setDepth(""); setDesc(""); };
     try {
-      const r = await fetch(API_ORIGIN + "/api/v2/reports", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ lat: pos.lat, lon: pos.lon, type, depth_cm: depth || null, description: desc }) });
-      const b = await r.json(); if (!r.ok) throw new Error(b.detail || "Laporan gagal dikirim.");
-      setDone("Laporan terkirim " + wib(b.created_at) + ". Tampil di peta sebagai laporan warga, status menunggu verifikasi."); setType(""); setDepth(""); setDesc(""); load();
-    } catch (e) { setErr(e instanceof Error ? e.message : "Laporan gagal dikirim. Coba lagi."); } finally { setBusy(false); }
+      if (!navigator.onLine) await offline();
+      else { const r = await send(payload); setDone(r); setType(""); setDepth(""); setDesc(""); load(); }
+    } catch (e) { const m = e instanceof Error ? e.message : ""; if (/fetch|network|Failed/i.test(m)) await offline(); else setErr(m || "Laporan gagal dikirim. Periksa koneksi."); } finally { setBusy(false); }
   };
   return (
-    <div className="mx-auto w-full max-w-xl px-4 py-5">
-      <h1 className="text-xl font-semibold">Laporkan kondisi</h1>
-      <p className="mt-1 text-sm text-muted">Laporan tampil langsung di peta untuk warga sekitar. Tanpa akun, tanpa nama. Koordinat dibulatkan ±1 m.</p>
-      <div className="mt-5 space-y-5">
-        <div>
-          <p className="text-sm font-medium">Lokasi</p>
-          <div className="mt-2 flex items-center gap-3">
-            <button onClick={gps} className="inline-flex h-11 items-center gap-2 rounded-lg border border-line bg-surface px-4 text-sm font-medium">{locating ? <Loader2 className="size-4 animate-spin" /> : <LocateFixed className="size-4" strokeWidth={1.5} />}Pakai GPS</button>
-            <span className="min-w-0 font-mono text-[13px] text-muted">{pos ? pos.lat.toFixed(5) + ", " + pos.lon.toFixed(5) : "Belum ada titik"}</span>
-          </div>
-          <p className="mt-1 text-[12px] text-subtle">Atau ketuk titik di <Link href="/" className="underline underline-offset-4">peta</Link>, lalu pilih "Laporkan kondisi di titik ini".</p>
+    <div className="mx-auto w-full max-w-6xl px-4 pb-8 pt-4 lg:px-8 lg:pt-8">
+      <PageHead kicker="Lapor" title="Laporkan kondisi" sub="Tanpa akun dan tanpa nama. Setiap laporan dicek otomatis terhadap lintasan Sentinel, hujan, dan laporan sekitar, lalu ditinjau petugas." />
+      <div className="mt-6 gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
+        <div className="space-y-6">
+          <Sec label="1 · Lokasi">
+            <div className="mt-3"><PinPicker pos={pos} onPick={setPos} /></div>
+            <div className="mt-2 flex items-center gap-3">
+              <button onClick={gps} className={btnSec}>{locating ? <Loader2 className="size-4 animate-spin" /> : <LocateFixed className="size-4" strokeWidth={1.75} />}Pakai GPS</button>
+              <span className="min-w-0 font-mono text-[13px] tabular-nums text-muted" data-testid="coords">{pos ? pos.lat.toFixed(5) + ", " + pos.lon.toFixed(5) : "Ketuk peta untuk menaruh pin"}</span>
+            </div>
+          </Sec>
+          <Sec label="2 · Kejadian">
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Jenis kejadian">{TYPES.map((k) => <button key={k} role="radio" aria-checked={type === k} onClick={() => setType(k)} className={"motion h-12 rounded-md text-[14px] " + (type === k ? "bg-ink font-medium text-surface" : "bg-surface text-ink ring-1 ring-inset ring-line hover:bg-raised")}>{TYPE_LABEL[k]}</button>)}</div>
+            <div className="mt-4 grid gap-4 sm:grid-cols-[140px_1fr]">
+              <label className="block"><span className="text-[13px] font-medium">Kedalaman air</span><span className="relative mt-1.5 block"><input inputMode="numeric" aria-label="Kedalaman air dalam cm" value={depth} onChange={(e) => setDepth(e.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="0" className={field + " pr-10 font-mono"} /><span className="pointer-events-none absolute right-3 top-3 text-[13px] text-subtle">cm</span></span></label>
+              <label className="block"><span className="text-[13px] font-medium">Keterangan <span className="font-normal text-subtle">opsional · {desc.length}/280</span></span>
+                <textarea value={desc} onChange={(e) => setDesc(e.target.value.slice(0, 280))} rows={2} placeholder="Air masuk jalan depan pasar, motor tidak bisa lewat" className={field + " mt-1.5 h-auto py-2"} /></label>
+            </div>
+          </Sec>
+          {err && <p role="alert" className="text-[14px] text-danger">{err}</p>}
+          {queuedMsg && <p role="status" className="flex items-center gap-2 text-[14px] text-warn-ink" data-testid="queued-msg"><CloudOff className="size-4" />{queuedMsg}</p>}
+          <button onClick={submit} disabled={busy} className={btnPri + " h-12 w-full"} data-testid="submit">{busy && <Loader2 className="size-4 animate-spin" />}{busy ? "Mengirim dan mengecek data satelit" : "Kirim laporan"}</button>
+          {done && (
+            <div role="status" className="border-l-[3px] border-ok pl-3" data-testid="report-done">
+              <p className="text-[15px] font-semibold">Laporan diterima · {wib(done.created_at)}</p>
+              <p className="text-[13px] text-muted">ID <span className="font-mono">{done.id.slice(0, 8)}</span> · status {done.status_label.toLowerCase()} · tampil di peta dan antrean petugas.</p>
+              {done.crosscheck && <div className="mt-2"><CrossView c={done.crosscheck} /></div>}
+            </div>
+          )}
         </div>
-        <fieldset>
-          <legend className="text-sm font-medium">Jenis kejadian</legend>
-          <div className="mt-2 flex flex-wrap gap-2">{TYPES.map(([k, l]) => <button key={k} aria-pressed={type === k} onClick={() => setType(k)} className={"h-11 rounded-lg px-4 text-sm " + (type === k ? "bg-ink text-surface" : "border border-line bg-surface text-ink")}>{l}</button>)}</div>
-        </fieldset>
-        <label className="block"><span className="text-sm font-medium">Kedalaman air (cm, opsional)</span>
-          <input inputMode="numeric" value={depth} onChange={(e) => setDepth(e.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="contoh: 40" className="mt-2 h-11 w-full rounded-lg border border-line bg-surface px-3 text-base focus:border-accent focus:outline-none" /></label>
-        <label className="block"><span className="text-sm font-medium">Keterangan singkat (opsional)</span>
-          <textarea value={desc} onChange={(e) => setDesc(e.target.value.slice(0, 280))} rows={3} placeholder="Contoh: air masuk jalan depan pasar, motor tidak bisa lewat" className="mt-2 w-full rounded-lg border border-line bg-surface px-3 py-2 text-base focus:border-accent focus:outline-none" />
-          <span className="block text-right font-mono text-[11px] text-subtle">{desc.length}/280</span></label>
-        {err && <p role="alert" className="text-sm text-danger">{err}</p>}
-        {done && <p role="status" className="flex gap-2 text-sm text-ok-ink"><CheckCircle2 className="mt-0.5 size-4 shrink-0" />{done}</p>}
-        <button onClick={submit} disabled={busy} className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-ink text-sm font-medium text-surface disabled:opacity-60">{busy && <Loader2 className="size-4 animate-spin" />}Kirim laporan</button>
+        <div className="mt-10 space-y-8 lg:mt-0">
+          {(my.length > 0 || queued > 0) && (
+            <Sec label="Laporan saya" id="my-reports" aside={queued ? queued + " di antrean offline" : undefined}>
+              <ul className="mt-1 divide-y divide-line">{my.map((r) => <li key={r.id} className="py-2.5 text-[13px]"><p className="flex justify-between gap-2"><span className="font-medium">{TYPE_LABEL[r.type]}{r.depth_cm ? " · " + r.depth_cm + " cm" : ""}</span><span className={r.status === "verified" || r.status === "resolved" ? "text-ok-ink" : r.status === "rejected" ? "text-danger" : "text-warn-ink"}>{r.status_label}</span></p>
+                <p className="text-[12px] text-muted">{wib(r.created_at)} · cek data {r.crosscheck ? r.crosscheck.label.toLowerCase() + " " + r.crosscheck.score + "/100" : "berjalan"}</p></li>)}</ul>
+            </Sec>
+          )}
+          <Sec label="Laporan warga · 7 hari" aside={feed ? feed.length + " laporan" : undefined}>
+            {feed === null ? <div className="mt-3 space-y-2"><div className="skel h-12" /><div className="skel h-12" /></div>
+              : feed.length === 0 ? <p className="mt-3 text-[14px] text-muted">Belum ada laporan. Laporan pertama Anda tampil di sini.</p>
+              : <ul className="mt-1 divide-y divide-line" data-testid="community-feed">{feed.slice(0, 15).map((r) => <li key={r.id} className="py-2.5"><p className="flex justify-between gap-2 text-[13px]"><span className="font-medium">{TYPE_LABEL[r.properties.type] || r.properties.type}{r.properties.depth_cm ? " · " + r.properties.depth_cm + " cm" : ""}</span><span className="shrink-0 text-[12px] text-muted">{ago(r.properties.created_at)}</span></p>
+                  <p className="text-[12px] text-muted">{STATUS[r.properties.status || "pending"] || r.properties.status}{r.properties.verdict ? " · cek data: " + r.properties.verdict.toLowerCase() : ""} · <span className="font-mono">{r.geometry.coordinates[1].toFixed(3)}, {r.geometry.coordinates[0].toFixed(3)}</span></p>{r.properties.text && <p className="mt-0.5 text-[13px]">{r.properties.text}</p>}</li>)}</ul>}
+          </Sec>
+        </div>
       </div>
-      <section className="mt-8">
-        <div className="flex items-baseline justify-between"><h2 className="text-sm font-semibold">Laporan warga 7 hari</h2>{pbCount != null && <span className="text-[12px] text-subtle">+ {pbCount} laporan PetaBencana.id di peta</span>}</div>
-        {feed === null ? <div className="mt-3 space-y-2"><div className="skel h-12" /><div className="skel h-12" /></div>
-          : feed.length === 0 ? <p className="mt-2 text-sm text-muted">Belum ada laporan warga lewat MitiGaze dalam 7 hari. Laporan pertama Anda akan muncul di sini.</p>
-          : <ul className="mt-2 divide-y divide-line">{feed.map((r) => <li key={r.id} className="py-2.5"><p className="text-sm capitalize">{r.properties.type.replace("_", " ")}{r.properties.depth_cm ? " · " + r.properties.depth_cm + " cm" : ""}</p>
-              <p className="text-[12px] text-muted">{wib(r.properties.created_at)} · {r.geometry.coordinates[1].toFixed(3)}, {r.geometry.coordinates[0].toFixed(3)} · menunggu verifikasi</p>{r.properties.text && <p className="mt-0.5 text-[13px]">{r.properties.text}</p>}</li>)}</ul>}
-      </section>
     </div>
   );
 }

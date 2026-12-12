@@ -1,5 +1,5 @@
 /* MitiGaze service worker: app shell precache, network-first API, offline fallback, Web Push. */
-const VERSION = "mg-v1";
+const VERSION = "mg-v3";
 const SHELL = ["/", "/alerts", "/lapor", "/saya", "/offline.html", "/manifest.webmanifest", "/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {

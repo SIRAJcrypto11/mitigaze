@@ -1,153 +1,91 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Trash2, Moon, Sun, Monitor, BellRing, Download } from "lucide-react";
-import { api, ApiError, type Role } from "@/lib/api";
-import { useApp, type ThemePref } from "@/lib/store";
-import { Button, ConfirmDialog, Field, Notice, SectionTitle, SW, Toggle, inputCls } from "@/components/ui";
+import Link from "next/link";
+import { Trash2, Moon, Sun, Monitor, Loader2 } from "lucide-react";
+import { api, ApiError, type Role, type Kelurahan } from "@/lib/api";
+import { useApp, RANK, type ThemePref } from "@/lib/store";
+import { listQueued } from "@/lib/offlineQueue";
+import { ConfirmDialog, Toggle } from "@/components/ui";
+import { PageHead, Sec, ago, ROLE_LABEL, btnPri, btnSec, field } from "@/lib/v3";
 
-const ROLES: { r: Exclude<Role, "public">; label: string; sub: string }[] = [
-  { r: "citizen", label: "Warga", sub: "Terima alert, kirim laporan" }, { r: "volunteer", label: "Relawan RT/RW", sub: "Verifikasi laporan" },
-  { r: "official", label: "Petugas BPBD", sub: "Publikasi alert resmi" }, { r: "admin", label: "Admin", sub: "Kelola pengguna & sistem" },
+const ROLES: { r: Exclude<Role, "public">; can: string; staff?: boolean }[] = [
+  { r: "citizen", can: "Kirim laporan, simpan lokasi, langganan peringatan" }, { r: "volunteer", can: "Konfirmasi laporan di lapangan" },
+  { r: "official", can: "Verifikasi, tandai, tolak laporan; publikasi alert", staff: true }, { r: "admin", can: "Semua hak petugas + selesaikan laporan, lihat audit", staff: true },
+  { r: "owner", can: "Ringkasan sistem, pengguna per peran, kesehatan sumber", staff: true },
 ];
-interface Loc { id: string; kelurahan: string | null; kotkab: string | null; radius_m: number; is_primary: boolean; label: string | null; kelurahan_code: string; }
-
-function b64ToU8(b: string) { const p = "=".repeat((4 - (b.length % 4)) % 4); const s = atob((b + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(s, (c) => c.charCodeAt(0)); }
+interface Loc { id: string; kelurahan: string | null; kotkab: string | null; radius_m: number; is_primary: boolean; label: string | null; kelurahan_code: string }
 
 export default function SayaPage() {
-  const { theme, setTheme, role, userName, signedIn, demoLogin, applyToken, logout, toast } = useApp();
-  const [email, setEmail] = useState(""); const [token, setTok] = useState(""); const [linkSent, setLinkSent] = useState<string | null>(null);
-  const [locs, setLocs] = useState<Loc[]>([]);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<{ kind: "loc" | "account"; id?: string } | null>(null);
-  const [pushState, setPushState] = useState<"unknown" | "unsupported" | "denied" | "granted" | "default">("unknown");
-  const [installed, setInstalled] = useState(false);
-  const [installEvt, setInstallEvt] = useState<Event & { prompt?: () => void } | null>(null);
-
+  const { theme, setTheme, role, userName, signedIn, demoLogin, logout, toast, online } = useApp();
+  const [code, setCode] = useState(""); const [busy, setBusy] = useState<string | null>(null); const [pick, setPick] = useState<Exclude<Role, "public"> | null>(null);
+  const [locs, setLocs] = useState<Loc[]>([]); const [q, setQ] = useState(""); const [res, setRes] = useState<Kelurahan[]>([]);
+  const [queued, setQueued] = useState(0); const [lastSync, setLastSync] = useState<string | null>(null); const [confirm, setConfirm] = useState(false); const [low, setLow] = useState(false);
   const loadLocs = useCallback(async () => { try { setLocs((await api<{ items: Loc[] }>("/api/v1/locations/me")).data.items); } catch { setLocs([]); } }, []);
   useEffect(() => { if (signedIn) loadLocs(); }, [signedIn, loadLocs]);
-  useEffect(() => {
-    setPushState(!("Notification" in window) || !("serviceWorker" in navigator) ? "unsupported" : (Notification.permission as "denied" | "granted" | "default"));
-    setInstalled(window.matchMedia("(display-mode: standalone)").matches);
-    const h = (e: Event) => { e.preventDefault(); setInstallEvt(e); };
-    window.addEventListener("beforeinstallprompt", h);
-    return () => window.removeEventListener("beforeinstallprompt", h);
-  }, []);
+  useEffect(() => { listQueued().then((x) => setQueued(x.length)).catch(() => undefined); setLastSync(localStorage.getItem("mg:last-sync")); setLow(localStorage.getItem("mg:lowdata") === "1"); }, []);
+  useEffect(() => { if (q.length < 2) { setRes([]); return; } const t = setTimeout(() => api<{ items: Kelurahan[] }>("/api/v1/locations/search?q=" + encodeURIComponent(q)).then((r) => setRes(r.data.items.slice(0, 6))).catch(() => undefined), 220); return () => clearTimeout(t); }, [q]);
 
-  const sendLink = async () => {
-    setBusy("link");
-    try { const { data } = await api<{ sent: boolean; demo?: boolean; token?: string; to: string }>("/api/v1/auth/magic-link", { method: "POST", json: { email } });
-      setLinkSent(data.to); if (data.demo && data.token) { setTok(data.token); toast("Mode demo: token diisi otomatis (email belum dikonfigurasi).", "info"); } else toast("Link masuk dikirim ke " + data.to);
-    } catch (e) { toast(e instanceof ApiError ? e.message : "Gagal", "error"); } finally { setBusy(null); }
+  const login = async (r: Exclude<Role, "public">) => {
+    const staff = ROLES.find((x) => x.r === r)?.staff; if (staff && !code) { setPick(r); return; }
+    setBusy(r); try { await demoLogin(r, staff ? code : undefined); toast("Masuk sebagai " + ROLE_LABEL[r] + "."); setPick(null); } catch (e) { toast(e instanceof Error ? e.message : "Gagal masuk", "error"); } finally { setBusy(null); }
   };
-  const verify = async () => {
-    setBusy("verify");
-    try { const { data } = await api<{ access_token: string; role: Role }>("/api/v1/auth/verify", { method: "POST", json: { token } }); await applyToken(data.access_token, data.role); toast("Berhasil masuk."); setLinkSent(null); setTok(""); }
-    catch (e) { toast(e instanceof ApiError ? e.message : "Gagal", "error"); } finally { setBusy(null); }
-  };
-  const enablePush = async () => {
-    setBusy("push");
-    try {
-      const perm = await Notification.requestPermission(); setPushState(perm as "granted");
-      if (perm !== "granted") { toast("Izin notifikasi ditolak. Aktifkan WhatsApp atau Email sebagai gantinya.", "error"); return; }
-      const reg = await navigator.serviceWorker.register("/sw.js"); await navigator.serviceWorker.ready;
-      const { data } = await api<{ publicKey: string }>("/api/v1/alerts/vapid-public-key");
-      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(data.publicKey) });
-      const j = sub.toJSON();
-      await api("/api/v1/alerts/push-subscription", { method: "POST", json: { endpoint: j.endpoint, keys: j.keys } });
-      toast("Notifikasi push aktif di perangkat ini.");
-    } catch (e) { toast(e instanceof Error ? e.message : "Gagal mengaktifkan push", "error"); } finally { setBusy(null); }
-  };
-  const updateRadius = async (l: Loc, radius: number) => {
-    await api("/api/v1/locations/" + l.id, { method: "DELETE" });
-    await api("/api/v1/locations", { method: "POST", json: { kelurahan_code: l.kelurahan_code, radius_m: radius, is_primary: l.is_primary, label: l.label } });
-    loadLocs(); toast("Radius diperbarui.");
-  };
+  const addLoc = async (k: Kelurahan) => { try { await api("/api/v1/locations", { method: "POST", json: { kelurahan_code: k.adm4, radius_m: 2000 } }); setQ(""); setRes([]); loadLocs(); toast("Lokasi " + k.kelurahan + " dipantau."); } catch (e) { toast(e instanceof ApiError ? e.message : "Gagal", "error"); } };
 
   return (
-    <div className="mx-auto w-full max-w-2xl space-y-8 p-4 lg:p-6">
-      <header><h1 className="text-2xl font-semibold">Saya</h1><p className="mt-1 text-sm text-muted">{signedIn ? (userName || "Pengguna") + " · peran " + role : "Belum masuk"}</p></header>
-
-      <section className="space-y-3">
-        <SectionTitle>Masuk cepat untuk juri</SectionTitle>
-        <div className="grid grid-cols-2 gap-2" data-testid="role-switcher">
-          {ROLES.map((x) => (
-            <button key={x.r} onClick={async () => { setBusy(x.r); try { await demoLogin(x.r); toast("Masuk sebagai " + x.label); } catch { toast("Gagal masuk", "error"); } finally { setBusy(null); } }}
-              aria-pressed={role === x.r} className={"motion min-h-14 rounded-md border px-3 py-2 text-left " + (role === x.r ? "border-accent bg-accent/10" : "border-line hover:bg-surface")}>
-              <span className="block text-sm font-medium">{x.label}{busy === x.r ? "…" : ""}</span><span className="block text-xs text-muted">{x.sub}</span>
-            </button>
-          ))}
+    <div className="mx-auto w-full max-w-5xl px-4 pb-8 pt-4 lg:px-8 lg:pt-8">
+      <PageHead kicker="Profil" title={signedIn ? (userName || "Pengguna") : "Profil"} sub={signedIn ? "Peran aktif: " + ROLE_LABEL[role] + ". Setiap tindakan dicatat di audit log." : "Belum masuk. Peta, peringatan, dan lapor tetap bisa dipakai tanpa akun."}
+        aside={signedIn ? <button onClick={logout} className={btnSec}>Keluar</button> : undefined} />
+      <div className="mt-6 grid gap-10 lg:grid-cols-2">
+        <div className="space-y-8">
+          <Sec label="Masuk sebagai peran" id="role-switcher" aside="sesi uji 7 hari">
+            <ul className="mt-1 divide-y divide-line">{ROLES.map((x) => (
+              <li key={x.r}><button onClick={() => login(x.r)} aria-pressed={role === x.r} data-role={x.r} className="flex min-h-14 w-full items-center justify-between gap-3 py-2 text-left hover:bg-raised/60">
+                <span className="min-w-0"><span className="block text-[15px] font-medium">{ROLE_LABEL[x.r]}{x.staff && <span className="ml-2 font-mono text-[11px] text-subtle">KODE</span>}</span><span className="block text-[12px] text-muted">{x.can}</span></span>
+                <span className="shrink-0 text-[13px]">{busy === x.r ? <Loader2 className="size-4 animate-spin" /> : role === x.r ? <span className="font-medium text-accent">Aktif</span> : <span className="text-subtle">Masuk</span>}</span></button></li>))}</ul>
+            {pick && (
+              <div className="appear mt-3 space-y-2" data-testid="staff-code">
+                <label className="block text-[13px] font-medium">Kode akses petugas untuk {ROLE_LABEL[pick]}<input className={field + " mt-1.5 font-mono uppercase"} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="MGZ-000000" autoFocus /></label>
+                <div className="flex gap-2"><button className={btnPri} disabled={!code} onClick={() => login(pick)}>Masuk</button><button className={btnSec} onClick={() => setPick(null)}>Batal</button></div>
+              </div>
+            )}
+            {RANK[role] >= RANK.volunteer && <p className="mt-2 text-[13px]"><Link href="/official" className="font-medium text-accent underline underline-offset-4">Buka ruang operasi</Link></p>}
+          </Sec>
+          {signedIn && (
+            <Sec label="Lokasi dipantau" aside={locs.length + "/5"}>
+              {locs.length === 0 ? <p className="mt-3 text-[14px] text-muted">Belum ada lokasi. Cari kelurahan untuk mulai menerima peringatan.</p> : (
+                <ul className="mt-1 divide-y divide-line">{locs.map((l) => <li key={l.id} className="flex items-center justify-between gap-2 py-2"><span className="min-w-0"><span className="block text-[14px] font-medium">{l.label || l.kelurahan}{l.is_primary && <span className="ml-2 text-[12px] font-normal text-subtle">utama</span>}</span><span className="block text-[12px] text-muted">{l.kotkab} · radius {(l.radius_m / 1000).toFixed(1)} km</span></span>
+                  <button aria-label="Hapus lokasi" onClick={async () => { await api("/api/v1/locations/" + l.id, { method: "DELETE" }); loadLocs(); }} className="motion inline-flex size-11 items-center justify-center rounded-md hover:bg-raised"><Trash2 className="size-4" strokeWidth={1.75} /></button></li>)}</ul>
+              )}
+              <input className={field + " mt-3"} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari kelurahan" aria-label="Cari kelurahan" />
+              {res.length > 0 && <ul className="mt-1 divide-y divide-line rounded-md ring-1 ring-line">{res.map((k) => <li key={k.adm4}><button onClick={() => addLoc(k)} className="min-h-11 w-full px-3 py-2 text-left text-[14px] hover:bg-raised">{k.kelurahan} <span className="text-muted">· {k.kotkab}</span></button></li>)}</ul>}
+              <p className="mt-2 text-[12px] text-subtle">Channel dan jam diam diatur di <Link href="/alerts" className="underline underline-offset-4">Peringatan</Link>.</p>
+            </Sec>
+          )}
         </div>
-        {!signedIn && (
-          <div className="space-y-2 pt-2">
-            <Field label="Atau masuk dengan email" hint="Kami kirim link sekali pakai (berlaku 15 menit)"><input type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="nama@email.com" /></Field>
-            <Button onClick={sendLink} loading={busy === "link"} disabled={!email.includes("@")}>Kirim link masuk</Button>
-            {linkSent && <div className="flex gap-2"><input aria-label="Token" className={inputCls} value={token} onChange={(e) => setTok(e.target.value)} placeholder="Token dari email" /><Button variant="primary" onClick={verify} loading={busy === "verify"}>Masuk</Button></div>}
-          </div>
-        )}
-        {signedIn && <Button variant="ghost" onClick={logout}>Keluar</Button>}
-      </section>
-
-      {signedIn && (
-        <section className="space-y-3">
-          <SectionTitle>Lokasi tersimpan</SectionTitle>
-          {locs.length === 0 ? <p className="text-sm text-muted">Belum ada lokasi. Tambahkan dari halaman Alerts.</p> : locs.map((l) => (
-            <div key={l.id} className="border-b border-line pb-3">
-              <div className="flex items-center justify-between gap-2"><div><p className="text-sm font-medium">{l.label || l.kelurahan}{l.is_primary && <span className="ml-2 text-xs text-muted">utama</span>}</p><p className="text-xs text-muted">{l.kotkab}</p></div>
-                <button aria-label="Hapus lokasi" onClick={() => setConfirm({ kind: "loc", id: l.id })} className="motion inline-flex size-11 items-center justify-center rounded-md hover:bg-raised"><Trash2 className="size-4" strokeWidth={SW} /></button></div>
-              <label className="mt-1 block text-xs text-muted">Radius <span className="num">{l.radius_m >= 1000 ? (l.radius_m / 1000).toFixed(1) + " km" : l.radius_m + " m"}</span>
-                <input type="range" min={100} max={50000} step={100} defaultValue={l.radius_m} onMouseUp={(e) => updateRadius(l, +(e.target as HTMLInputElement).value)} onTouchEnd={(e) => updateRadius(l, +(e.target as HTMLInputElement).value)} className="h-11 w-full accent-[var(--accent)]" /></label>
+        <div className="space-y-8">
+          <Sec label="Sinkronisasi" id="sync-status">
+            <dl className="mt-3 grid grid-cols-3 gap-3">
+              <div><dt className="text-[12px] text-muted">Koneksi</dt><dd className={"text-[15px] font-medium " + (online ? "text-ok-ink" : "text-warn-ink")}>{online ? "Online" : "Offline"}</dd></div>
+              <div><dt className="text-[12px] text-muted">Antrean</dt><dd className="font-mono text-[15px] font-medium tabular-nums">{queued} laporan</dd></div>
+              <div><dt className="text-[12px] text-muted">Sinkron</dt><dd className="text-[15px] font-medium">{ago(lastSync)}</dd></div>
+            </dl>
+          </Sec>
+          <Sec label="Tampilan">
+            <div className="mt-3 grid grid-cols-3 gap-1 rounded-md bg-raised p-1" role="radiogroup" aria-label="Tema" data-testid="theme-toggle">
+              {([["light", "Terang", Sun], ["dark", "Gelap", Moon], ["system", "Sistem", Monitor]] as [ThemePref, string, typeof Sun][]).map(([k, l, I]) => (
+                <button key={k} role="radio" aria-checked={theme === k} data-theme-option={k} onClick={() => setTheme(k)} className={"motion flex h-11 items-center justify-center gap-2 rounded text-[14px] " + (theme === k ? "bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(15,23,42,.12)]" : "text-muted")}><I className="size-4" strokeWidth={1.75} />{l}</button>))}
             </div>
-          ))}
-        </section>
-      )}
-
-      <section className="space-y-3">
-        <SectionTitle>Tampilan</SectionTitle>
-        <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Tema" data-testid="theme-toggle">
-          {([["light", "Terang", Sun], ["dark", "Gelap", Moon], ["system", "Sistem", Monitor]] as [ThemePref, string, typeof Moon][]).map(([k, l, I]) => (
-            <button key={k} role="radio" aria-checked={theme === k} data-theme-option={k} onClick={() => setTheme(k)} className={"motion flex min-h-11 items-center justify-center gap-2 rounded-md border text-sm " + (theme === k ? "border-accent bg-accent/10 font-medium" : "border-line")}><I className="size-4" strokeWidth={SW} />{l}</button>
-          ))}
+            <div className="mt-2" data-testid="lowdata"><Toggle checked={low} onChange={(v) => { setLow(v); localStorage.setItem("mg:lowdata", v ? "1" : "0"); }} label="Hemat data" sub="Radar dan citra dimuat saat dibuka saja." /></div>
+          </Sec>
+          <Sec label="Privasi">
+            <p className="mt-3 text-[14px] text-muted">Laporan tanpa nama. Koordinat publik dibulatkan ±100 m di daftar status. Lokasi pantauan hanya dipakai untuk geofence.</p>
+            {signedIn && <button onClick={() => setConfirm(true)} className={btn2}>Hapus akun dan data</button>}
+          </Sec>
         </div>
-        <p className="text-xs text-muted">Default: Terang.</p>
-        <LowData />
-      </section>
-
-      <section className="space-y-3">
-        <SectionTitle>Perangkat ini</SectionTitle>
-        <div className="flex items-center justify-between gap-3"><div><p className="text-sm font-medium">Notifikasi push</p><p className="text-xs text-muted">{pushState === "granted" ? "Diizinkan" : pushState === "denied" ? "Ditolak di pengaturan browser — gunakan WhatsApp/Email" : pushState === "unsupported" ? "Tidak didukung browser ini" : "Belum diaktifkan"}</p></div>
-          <Button onClick={enablePush} loading={busy === "push"} disabled={!signedIn || pushState === "unsupported" || pushState === "denied"}><BellRing className="size-4" strokeWidth={SW} />Aktifkan</Button></div>
-        <div className="flex items-center justify-between gap-3"><div><p className="text-sm font-medium">Aplikasi (PWA)</p><p className="text-xs text-muted">{installed ? "Terpasang" : installEvt ? "Siap dipasang" : "Pasang lewat menu browser: Tambahkan ke layar utama"}</p></div>
-          <Button disabled={!installEvt} onClick={() => installEvt?.prompt?.()}><Download className="size-4" strokeWidth={SW} />Pasang</Button></div>
-        {pushState === "denied" && <Notice tone="warn">Izin notifikasi ditolak. Anda tetap menerima alert lewat WhatsApp/Email dan di feed Alerts.</Notice>}
-      </section>
-
-      {signedIn && (
-        <section className="space-y-3">
-          <SectionTitle>Privasi</SectionTitle>
-          <p className="text-sm text-muted">Lokasi hanya dipakai untuk geofence peringatan. Nomor dan email dienkripsi.</p>
-          <Button variant="danger" onClick={() => setConfirm({ kind: "account" })}>Hapus akun & semua data</Button>
-        </section>
-      )}
-
-      <ConfirmDialog open={!!confirm} onClose={() => setConfirm(null)} loading={busy === "del"}
-        title={confirm?.kind === "account" ? "Hapus akun?" : "Hapus lokasi?"}
-        body={confirm?.kind === "account" ? "Akun, lokasi, preferensi, kontak keluarga, dan langganan push akan dihapus permanen. Tindakan ini tidak bisa dibatalkan." : "Anda tidak akan menerima peringatan untuk lokasi ini lagi."}
-        confirmLabel={confirm?.kind === "account" ? "Hapus permanen" : "Hapus lokasi"}
-        onConfirm={async () => {
-          setBusy("del");
-          try { if (confirm?.kind === "account") { await api("/api/v1/auth/me", { method: "DELETE" }); logout(); toast("Akun dihapus.", "info"); } else if (confirm?.id) { await api("/api/v1/locations/" + confirm.id, { method: "DELETE" }); loadLocs(); toast("Lokasi dihapus.", "info"); } }
-          catch (e) { toast(e instanceof ApiError ? e.message : "Gagal", "error"); } finally { setBusy(null); setConfirm(null); }
-        }} />
+      </div>
+      <ConfirmDialog open={confirm} onClose={() => setConfirm(false)} title="Hapus akun?" body="Akun, lokasi, preferensi, dan kontak keluarga dihapus permanen. Laporan tetap ada tanpa identitas." confirmLabel="Hapus permanen"
+        onConfirm={async () => { try { await api("/api/v1/auth/me", { method: "DELETE" }); logout(); toast("Akun dihapus.", "info"); } catch { toast("Terjadi kesalahan. Coba lagi nanti.", "error"); } setConfirm(false); }} />
     </div>
   );
 }
-
-
-/** Plan 74: low-data mode — fewer map layers, slower polling, no photos. */
-function LowData() {
-  const [on, setOn] = useState(false);
-  useEffect(() => { setOn(localStorage.getItem("mg:lowdata") === "1"); }, []);
-  return (
-    <div data-testid="lowdata"><Toggle checked={on} onChange={(v: boolean) => { setOn(v); localStorage.setItem("mg:lowdata", v ? "1" : "0"); }} label="Hemat data" sub="Teks dan poligon dulu, foto ditunda." /></div>
-  );
-}
+const btn2 = "motion mt-3 inline-flex h-11 items-center rounded-md px-4 text-[14px] font-medium text-danger ring-1 ring-inset ring-danger/40 hover:bg-danger/5";

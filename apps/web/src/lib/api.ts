@@ -5,7 +5,7 @@ export class ApiError extends Error {
 }
 
 export type Level = "normal" | "waspada" | "siaga" | "bahaya";
-export type Role = "public" | "citizen" | "volunteer" | "official" | "admin";
+export type Role = "public" | "citizen" | "volunteer" | "official" | "admin" | "owner";
 
 export interface ApiResult<T> { data: T; stale: boolean; }
 

@@ -1,0 +1,83 @@
+"use client";
+import { useEffect, useState, type ReactNode } from "react";
+import { API_ORIGIN, getToken } from "./api";
+
+export type Lvl = "normal" | "waspada" | "siaga" | "bahaya";
+export const LV_LABEL: Record<Lvl, string> = { normal: "Normal", waspada: "Waspada", siaga: "Siaga", bahaya: "Bahaya" };
+export const LV_DOT: Record<Lvl, string> = { normal: "bg-ok", waspada: "bg-warn", siaga: "bg-alert", bahaya: "bg-danger" };
+export const LV_TXT: Record<Lvl, string> = { normal: "text-ok-ink", waspada: "text-warn-ink", siaga: "text-alert-ink", bahaya: "text-danger" };
+export const LV_RULE: Record<Lvl, string> = { normal: "border-ok", waspada: "border-warn", siaga: "border-alert", bahaya: "border-danger" };
+export const ROLE_LABEL: Record<string, string> = { public: "Tamu", citizen: "Warga", volunteer: "Relawan", official: "Petugas BPBD", admin: "Admin BPBD", owner: "Owner" };
+export const TYPE_LABEL: Record<string, string> = { banjir: "Banjir", genangan: "Genangan", longsor: "Longsor", gempa: "Gempa", pohon_tumbang: "Pohon tumbang", jalan_putus: "Jalan putus", lainnya: "Lainnya", flood: "Banjir", wind: "Angin kencang", earthquake: "Gempa", haze: "Kabut asap", volcano: "Gunung api", fire: "Kebakaran" };
+
+export async function j<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+  const h: Record<string, string> = { Accept: "application/json" }; const t = getToken(); if (t) h.Authorization = "Bearer " + t;
+  if (init.json !== undefined) h["Content-Type"] = "application/json";
+  const r = await fetch(API_ORIGIN + path, { ...init, headers: h, body: init.json !== undefined ? JSON.stringify(init.json) : init.body, cache: "no-store" });
+  const b = await r.json().catch(() => null);
+  if (!r.ok) throw new Error((b && (b.detail || b.message)) || "Terjadi kesalahan. Coba lagi nanti.");
+  try { if (!init.method || init.method === "GET") { localStorage.setItem("mg:c:" + path, JSON.stringify(b)); localStorage.setItem("mg:last-sync", new Date().toISOString()); } } catch {}
+  return b as T;
+}
+/** GET with last-known-good fallback (plan 74). */
+export async function jc<T>(path: string): Promise<{ data: T; stale: boolean }> {
+  try { return { data: await j<T>(path), stale: false }; }
+  catch (e) { const c = typeof window !== "undefined" ? localStorage.getItem("mg:c:" + path) : null; if (c) return { data: JSON.parse(c) as T, stale: true }; throw e; }
+}
+export const wib = (iso?: string | null, date = true) => !iso ? "—" : new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", ...(date ? { day: "numeric", month: "short" } : {}) }).replace(/\./g, ":") + " WIB";
+export const ago = (iso?: string | null) => { if (!iso) return "—"; const s = (Date.now() - Date.parse(iso)) / 1000; return s < 60 ? "baru saja" : s < 3600 ? Math.round(s / 60) + " mnt lalu" : s < 86400 ? Math.round(s / 3600) + " jam lalu" : Math.round(s / 86400) + " hari lalu"; };
+
+export function useNow(ms = 30000) { const [n, setN] = useState<number | null>(null); useEffect(() => { setN(Date.now()); const t = setInterval(() => setN(Date.now()), ms); return () => clearInterval(t); }, [ms]); return n; }
+
+export function PageHead({ kicker, title, sub, aside }: { kicker: string; title: string; sub?: ReactNode; aside?: ReactNode }) {
+  const n = useNow();
+  return (
+    <header className="flex flex-wrap items-end justify-between gap-3 border-b border-ink/80 pb-3">
+      <div className="min-w-0">
+        <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-subtle">{kicker}{n ? " · " + wib(new Date(n).toISOString()) : ""}</p>
+        <h1 className="mt-1 text-[26px] font-semibold leading-tight tracking-[-0.01em] lg:text-[30px]">{title}</h1>
+        {sub && <p className="mt-1 max-w-2xl text-[14px] text-muted">{sub}</p>}
+      </div>
+      {aside}
+    </header>
+  );
+}
+export function Sec({ label, aside, children, className = "", id }: { label: string; aside?: ReactNode; children: ReactNode; className?: string; id?: string }) {
+  return (
+    <section className={className} id={id} data-testid={id}>
+      <div className="flex items-baseline justify-between gap-3 border-b border-line pb-1.5"><h2 className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-muted">{label}</h2>{aside && <span className="text-[12px] text-subtle">{aside}</span>}</div>
+      {children}
+    </section>
+  );
+}
+export function Level({ l, className = "" }: { l: Lvl; className?: string }) {
+  return <span className={"inline-flex items-center gap-1.5 text-[13px] font-medium " + LV_TXT[l] + " " + className}><span aria-hidden className={"size-2 rounded-full " + LV_DOT[l]} />{LV_LABEL[l]}</span>;
+}
+export function Num({ v, u, k }: { v: ReactNode; u?: string; k: string }) {
+  return <div className="min-w-0"><dt className="text-[12px] text-muted">{k}</dt><dd className="font-mono text-[22px] font-medium leading-tight tabular-nums">{v}{u && <span className="ml-1 text-[12px] text-subtle">{u}</span>}</dd></div>;
+}
+export const btn = "motion press inline-flex h-11 items-center justify-center gap-2 rounded-md px-4 text-[14px] font-medium disabled:opacity-50";
+export const btnPri = btn + " bg-ink text-surface hover:bg-ink/90";
+export const btnSec = btn + " bg-surface text-ink ring-1 ring-inset ring-line hover:bg-raised";
+export const field = "h-11 w-full rounded-md bg-surface px-3 text-base text-ink ring-1 ring-inset ring-line placeholder:text-subtle focus:outline-none focus:ring-2 focus:ring-accent";
+
+export interface Check { key: string; label: string; ok: boolean; detail: string; scene?: { id: string; at: string; thumbnail: string | null } | null }
+export interface Cross { score: number; verdict: "kuat" | "perlu_tinjau" | "meragukan"; label: string; checks: Check[]; note: string; mode: string; ms: number; checked_at: string }
+export interface Rep { id: string; lat: number; lon: number; type: string; description: string | null; depth_cm: number | null; status: string; status_label: string; created_at: string; verified_at: string | null; reporter_role: string | null; crosscheck: Cross | null; public_visible: boolean; sentinel_pass: boolean; timeline?: { from_status: string | null; to_status: string; to_label: string; actor: string; actor_label: string; note: string | null; created_at: string }[] }
+export interface Area { key: string; name: string; lat: number; lon: number; level: Lvl; level_num: number; label: string; score: number; trend: string; since: string; deescalated: { from: Lvl; to: Lvl; at: string } | null; reports_48h: number; community_48h: number; types: Record<string, number>; latest_report: string | null; samples: { text: string; url: string | null; at: string; depth_cm: number | null }[]; rain_past24_mm: number | null; rain_next24_mm: number | null; rain_next6_mm: number | null; river_pct: number | null; river_peak_m3s: number | null; why: string[]; source: string }
+export interface Quake { id: string; magnitude: number; depth_km: number; lat: number; lon: number; location: string; felt: string | null; tsunami: string | null; occurred_at: string; shakemap_url: string | null }
+export interface Hazards { generated_at: string; telemetry_at: string | null; method: string; areas: Area[]; active: Area[]; transitions: { area: string; from: Lvl; to: Lvl; at: string; kind: string }[]; quakes_72h: Quake[]; significant_quakes: Quake[]; petabencana_48h: number; petabencana_floods_active: number }
+export interface Brief { mode: string; model: string; headline: string; focus: string[]; actions: string[]; generated_at: string; pending_reports: number; active_areas: number }
+
+export function CrossView({ c, compact = false }: { c: Cross; compact?: boolean }) {
+  const tone = c.verdict === "kuat" ? "text-ok-ink" : c.verdict === "perlu_tinjau" ? "text-warn-ink" : "text-danger";
+  const thumb = c.checks.find((x) => x.scene?.thumbnail)?.scene;
+  return (
+    <div data-testid="crosscheck">
+      <p className="flex items-baseline justify-between gap-2 text-[13px]"><span className={"font-medium " + tone}>{c.label}</span><span className="font-mono tabular-nums text-muted">{c.score}/100 · {wib(c.checked_at)}</span></p>
+      <ul className="mt-1.5 space-y-1">{c.checks.map((x) => <li key={x.key} className="flex gap-2 text-[12px] leading-snug"><span aria-hidden className={"mt-1.5 size-1.5 shrink-0 rounded-full " + (x.ok ? "bg-ok" : "bg-subtle")} /><span className="min-w-0"><span className={x.ok ? "text-ink" : "text-muted"}>{x.label}</span><span className="block break-words text-subtle">{x.detail}</span></span></li>)}</ul>
+      {!compact && thumb?.thumbnail && <img src={thumb.thumbnail} alt={"Pratinjau " + thumb.id} loading="lazy" className="mt-2 max-h-40 w-full rounded-md bg-raised object-contain" />}
+      {!compact && <p className="mt-1.5 text-[11px] text-subtle">{c.note}</p>}
+    </div>
+  );
+}

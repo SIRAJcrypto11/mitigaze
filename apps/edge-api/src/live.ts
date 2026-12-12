@@ -191,8 +191,8 @@ export async function pointV2(env: Env, ctx: ExecutionContext, lat: number, lon:
 // ---------- community reports (genuine user submissions only) ----------
 const TYPES = ["banjir", "genangan", "longsor", "pohon_tumbang", "jalan_putus", "lainnya"];
 export async function listReportsV2(env: Env) {
-  const rows = await all(env, "SELECT id, lat, lon, type, description, created_at, confidence FROM reports WHERE created_at > ? AND public_visible=1 ORDER BY created_at DESC LIMIT 300", iso(Date.now() - 7 * 86400_000));
-  return { type: "FeatureCollection", features: rows.map((r: any) => ({ type: "Feature", id: r.id, geometry: { type: "Point", coordinates: [r.lon, r.lat] }, properties: { id: r.id, source: "Warga (MitiGaze)", type: r.type, depth_cm: r.confidence > 1 ? r.confidence : null, text: r.description, created_at: r.created_at } })) };
+  const rows = await all(env, "SELECT * FROM reports WHERE created_at > ? AND public_visible=1 AND status<>'rejected' ORDER BY created_at DESC LIMIT 300", iso(Date.now() - 7 * 86400_000));
+  return { type: "FeatureCollection", features: rows.map((r: any) => ({ type: "Feature", id: r.id, geometry: { type: "Point", coordinates: [r.lon, r.lat] }, properties: { id: r.id, source: "Warga (MitiGaze)", type: r.type, depth_cm: r.depth_cm ?? (r.confidence > 1 ? r.confidence : null), text: r.description, created_at: r.created_at, status: r.status, verdict: r.ai ? JSON.parse(r.ai).label : null } })) };
 }
 const rl = new Map<string, number[]>();
 export async function createReportV2(env: Env, req: Request, b: any) {

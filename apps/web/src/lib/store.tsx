@@ -8,7 +8,7 @@ type Toast = { id: number; text: string; kind: "success" | "error" | "info" };
 interface Ctx {
   theme: ThemePref; resolvedTheme: "dark" | "light"; setTheme: (t: ThemePref) => void;
   role: Role; userName: string | null; signedIn: boolean;
-  demoLogin: (role: Exclude<Role, "public">) => Promise<void>; applyToken: (t: string, role: Role) => Promise<void>; logout: () => void;
+  demoLogin: (role: Exclude<Role, "public">, code?: string) => Promise<void>; applyToken: (t: string, role: Role) => Promise<void>; logout: () => void;
   online: boolean; toast: (text: string, kind?: Toast["kind"]) => void; toasts: Toast[];
 }
 
@@ -61,8 +61,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const applyToken = useCallback(async (t: string, r: Role) => { setToken(t); setRole(r); await loadMe(); }, [loadMe]);
 
-  const demoLogin = useCallback(async (r: Exclude<Role, "public">) => {
-    const { data } = await api<{ access_token: string; role: Role }>("/api/v1/auth/demo-login", { method: "POST", json: { role: r } });
+  const demoLogin = useCallback(async (r: Exclude<Role, "public">, code?: string) => {
+    const { data } = await api<{ access_token: string; role: Role }>("/api/v1/auth/demo-login", { method: "POST", json: { role: r, code } });
     await applyToken(data.access_token, data.role);
   }, [applyToken]);
 
@@ -79,4 +79,4 @@ export function useApp() {
   return c;
 }
 
-export const RANK: Record<Role, number> = { public: 0, citizen: 1, volunteer: 2, official: 3, admin: 4 };
+export const RANK: Record<Role, number> = { public: 0, citizen: 1, volunteer: 2, official: 3, admin: 4, owner: 5 };

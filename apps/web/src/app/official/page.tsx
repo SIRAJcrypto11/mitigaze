@@ -1,214 +1,137 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Check, X, RefreshCw } from "lucide-react";
-import { api, ApiError, timeAgo, type Kelurahan, type Report, type Level } from "@/lib/api";
+import Link from "next/link";
+import { RefreshCw, Loader2, Satellite } from "lucide-react";
 import { useApp, RANK } from "@/lib/store";
-import { AiBadge, SourceStatusList, useLiving, LevelBadge, modeLabel, type AreaStatus } from "@/components/living";
-import { Button, ConfirmDialog, EmptyState, ErrorState, Field, ListSkeleton, Notice, SectionTitle, StatusDot, SW, inputCls } from "@/components/ui";
+import { Publish } from "@/components/PublishAlert";
+import { j, wib, ago, PageHead, Sec, Level, LV_RULE, CrossView, TYPE_LABEL, ROLE_LABEL, btnPri, btnSec, type Rep, type Hazards, type Brief, type Cross } from "@/lib/v3";
 
-interface Check_ { name: string; ok: boolean; latency_ms: number; error?: string; detail?: unknown; }
-interface Overview { active_alerts: { level: string; n: number }[]; reports_24h: { status: string; verified_by_satellite: boolean; n: number }[]; flood_polygons_72h: { n: number; area_km2: number }; top_risk: { kelurahan_code: string; score: number; level: Level; prediction: string | null }[]; }
-const CHECK_LABEL: Record<string, string> = { postgres: "PostgreSQL", postgis_spatial: "PostGIS", redis: "Redis", bmkg_upstream: "BMKG", cdse_stac_upstream: "Copernicus STAC", queue: "Antrean / DLQ" };
-const STAGES = ["terdampak", "tanggap_darurat", "pemulihan", "pulih"] as const;
+interface Health { status: string; checks: { name: string; ok: boolean; latency_ms: number; detail?: unknown; error?: string }[]; time: string }
+interface Audit { id: string; role: string; role_label: string; action: string; target: string; details: Record<string, unknown> | null; created_at: string; display_name: string | null }
+interface Overview { users: Record<string, number>; reports: Record<string, number>; audit_total: number; audit_24h: number; ai: { mode: string; label: string } }
+const CHECK: Record<string, string> = { d1: "Data store", geofence: "Geofence", bmkg: "BMKG gempa", cdse_stac: "Copernicus STAC", ai_layer: "AI layer", open_meteo: "Open-Meteo", glofas: "GloFAS", petabencana: "PetaBencana" };
+const ACT: Record<string, string> = { "auth.login": "masuk", "report.create": "kirim laporan", "report.crosscheck": "cek satelit", "report.confirm": "konfirmasi lapangan", "report.verify": "verifikasi", "report.flag": "tandai", "report.reject": "tolak", "report.resolve": "selesaikan", "alert.publish": "publikasi alert" };
+const ST_TONE: Record<string, string> = { pending: "text-warn-ink", field_confirmed: "text-accent", verified: "text-ok-ink", flagged: "text-alert-ink", rejected: "text-danger", resolved: "text-muted" };
 
 export default function OfficialPage() {
-  const { role, demoLogin, toast } = useApp();
-  const isOfficial = RANK[role] >= RANK.official;
+  const { role, userName } = useApp();
   if (RANK[role] < RANK.volunteer) return (
-    <div className="mx-auto w-full max-w-xl p-4 lg:p-6">
-      <h1 className="text-2xl font-semibold">Dashboard Resmi</h1>
-      <p className="mt-1 text-sm text-muted">Khusus relawan RT/RW, petugas BPBD, dan admin.</p>
-      <div className="mt-4 flex flex-wrap gap-2"><Button variant="primary" onClick={() => demoLogin("official").then(() => toast("Masuk sebagai Petugas BPBD Demo"))}>Masuk sebagai Petugas BPBD (demo)</Button><Button onClick={() => demoLogin("volunteer")}>Relawan (demo)</Button></div>
+    <div className="mx-auto w-full max-w-3xl px-4 pt-4 lg:px-8 lg:pt-8">
+      <PageHead kicker="Ruang operasi" title="Ruang operasi" sub="Untuk relawan, petugas BPBD, admin, dan owner. Masuk dulu dengan peran yang sesuai." />
+      <Link href="/saya" className={btnPri + " mt-6"}>Pilih peran di Profil</Link>
     </div>
   );
+  return <Ops role={role} name={userName} />;
+}
+
+function Ops({ role, name }: { role: string; name: string | null }) {
+  const off = RANK[role as keyof typeof RANK] >= RANK.official, adm = RANK[role as keyof typeof RANK] >= RANK.admin;
+  const [reps, setReps] = useState<Rep[] | null>(null); const [counts, setCounts] = useState<Record<string, number>>({});
+  const [hz, setHz] = useState<Hazards | null>(null); const [brief, setBrief] = useState<Brief | null>(null); const [health, setHealth] = useState<Health | null>(null);
+  const [audit, setAudit] = useState<Audit[] | null>(null); const [ov, setOv] = useState<Overview | null>(null); const [err, setErr] = useState<string | null>(null);
+  const loadReps = useCallback(() => j<{ items: Rep[]; counts: Record<string, number> }>("/api/v3/reports").then((d) => { setReps(d.items); setCounts(d.counts); setErr(null); }).catch((e) => setErr(e.message)), []);
+  const loadAudit = useCallback(() => { if (off) j<{ items: Audit[] }>("/api/v3/audit").then((d) => setAudit(d.items)).catch(() => undefined); }, [off]);
+  const loadAll = useCallback(() => {
+    loadReps(); loadAudit();
+    j<Hazards>("/api/v3/hazards").then(setHz).catch(() => undefined); j<Brief>("/api/v3/briefing").then(setBrief).catch(() => undefined);
+    j<Health>("/health/deep").then(setHealth).catch(() => undefined);
+    if (adm) j<Overview>("/api/v3/admin/overview").then(setOv).catch(() => undefined);
+  }, [loadReps, loadAudit, adm]);
+  useEffect(() => { loadAll(); const t = setInterval(loadAll, 60_000); return () => clearInterval(t); }, [loadAll]);
+  const open = (counts.pending || 0) + (counts.field_confirmed || 0) + (counts.flagged || 0);
+
   return (
-    <div className="mx-auto w-full max-w-6xl p-4 lg:p-6">
-      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-line pb-4"><div><h1 className="text-2xl font-semibold">Dashboard Resmi</h1><p className="mt-1 text-sm text-muted">Peran: {role}. Semua tindakan tercatat di audit log.</p></div></header>
-      {isOfficial && <Stats />}
-      {isOfficial && <AdminMinimal />}
-      <div className="mt-6 grid gap-8 lg:grid-cols-[1fr_380px]">
-        <div className="space-y-8"><Queue />{isOfficial && <Recovery />}</div>
-        <div className="space-y-8">{isOfficial ? <Publish /> : <Notice>Publikasi alert hanya untuk petugas BPBD.</Notice>}{isOfficial && <Health />}</div>
+    <div className="mx-auto w-full max-w-7xl px-4 pb-8 pt-4 lg:px-8 lg:pt-8">
+      <PageHead kicker={"Ruang operasi · " + ROLE_LABEL[role]} title="Ruang operasi" sub={(name || ROLE_LABEL[role]) + ". Laporan warga, area aktif, kesehatan sumber data, dan jejak audit dalam satu layar."}
+        aside={<button onClick={loadAll} className={btnSec} aria-label="Muat ulang"><RefreshCw className="size-4" />Muat ulang</button>} />
+      <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-b border-line pb-5 sm:grid-cols-4 lg:grid-cols-6" data-testid="stats">
+        <Tile k="Area Waspada+" v={hz ? hz.active.length : null} />
+        <Tile k="Laporan terbuka" v={reps ? open : null} />
+        <Tile k="Terverifikasi" v={reps ? (counts.verified || 0) + (counts.resolved || 0) : null} />
+        <Tile k="PetaBencana 48 jam" v={hz ? hz.petabencana_48h : null} />
+        <Tile k="Gempa 72 jam" v={hz ? hz.quakes_72h.length : null} />
+        <Tile k="Sumber sehat" v={health ? health.checks.filter((c) => c.ok).length + "/" + health.checks.length : null} />
+      </dl>
+      <div className="mt-6 grid gap-10 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="min-w-0 space-y-8">
+          <Sec label="Briefing operasional AI" id="ai-briefing" aside={brief ? brief.mode + " · " + wib(brief.generated_at, false) : undefined}>
+            {!brief ? <div className="skel mt-3 h-20" /> : (
+              <div className="mt-3">
+                <p className="text-[17px] font-semibold leading-snug">{brief.headline}</p>
+                <ul className="mt-2 space-y-1 text-[14px] text-muted">{brief.focus.map((f) => <li key={f}>· {f}</li>)}</ul>
+                <p className="mt-3 font-mono text-[11px] uppercase tracking-[0.08em] text-subtle">Tindakan</p>
+                <ol className="mt-1 space-y-1 text-[14px]">{brief.actions.map((a, i) => <li key={a} className="flex gap-2"><span className="font-mono text-[12px] text-subtle">{i + 1}</span>{a}</li>)}</ol>
+                <p className="mt-2 text-[11px] text-subtle">Hanya dari data live (PetaBencana, Open-Meteo, GloFAS, BMKG). Tanpa data pribadi.</p>
+              </div>
+            )}
+          </Sec>
+          <Sec label={"Triase laporan warga" + (reps ? " · " + reps.length : "")} id="triage" aside={open + " terbuka"}>
+            {err ? <p className="mt-3 text-[14px] text-danger">{err}</p> : !reps ? <div className="mt-3 space-y-2"><div className="skel h-14" /><div className="skel h-14" /></div>
+              : reps.length === 0 ? <p className="mt-3 text-[14px] text-muted">Belum ada laporan.</p>
+              : <ul className="mt-1 divide-y divide-line">{reps.map((r) => <RepRow key={r.id} r={r} role={role} onDone={() => { loadReps(); loadAudit(); }} />)}</ul>}
+          </Sec>
+          <Sec label="Area aktif · Indonesia" id="national-monitor" aside={hz ? ago(hz.generated_at) : undefined}>
+            {!hz ? <div className="skel mt-3 h-24" /> : <ul className="mt-1 divide-y divide-line">{hz.active.slice(0, 10).map((a) => (
+              <li key={a.key} className={"flex items-start justify-between gap-3 border-l-[3px] py-2.5 pl-3 " + LV_RULE[a.level]}><span className="min-w-0"><span className="block text-[14px] font-medium">{a.name}</span><span className="block text-[12px] text-muted">{a.why.slice(0, 2).join(" · ")}</span></span><span className="shrink-0 text-right"><Level l={a.level} /><span className="block font-mono text-[12px] text-subtle">{a.score}/100</span></span></li>))}</ul>}
+          </Sec>
+        </div>
+        <div className="space-y-8">
+          <Sec label="Sistem hidup · sumber data" id="health-panel" aside={health ? (health.status === "ok" ? "semua normal" : health.status) : undefined}>
+            {!health ? <div className="skel mt-3 h-40" /> : <table className="mt-1 w-full text-[13px]"><tbody className="divide-y divide-line">{health.checks.map((c) => (
+              <tr key={c.name}><td className="py-2"><span className="inline-flex items-center gap-2"><span className={"size-2 rounded-full " + (c.ok ? "bg-ok" : "bg-danger")} />{CHECK[c.name] || c.name}</span></td><td className="max-w-[150px] truncate py-2 text-[12px] text-muted" title={String(c.detail ?? c.error ?? "")}>{c.ok ? String(c.detail ?? "ok").replace(/T(\d\d:\d\d).*$/, " $1 UTC") : c.error}</td><td className="py-2 text-right font-mono tabular-nums text-subtle">{c.latency_ms}ms</td></tr>))}</tbody></table>}
+          </Sec>
+          {adm && ov && (
+            <Sec label={role === "owner" ? "Ringkasan owner" : "Ringkasan admin"} id="owner-overview">
+              <dl className="mt-3 grid grid-cols-3 gap-3">{["citizen", "volunteer", "official", "admin", "owner"].map((k) => <div key={k}><dt className="text-[12px] text-muted">{ROLE_LABEL[k]}</dt><dd className="font-mono text-[18px] tabular-nums">{ov.users[k] || 0}</dd></div>)}
+                <div><dt className="text-[12px] text-muted">Audit 24 jam</dt><dd className="font-mono text-[18px] tabular-nums">{ov.audit_24h}</dd></div></dl>
+              <p className="mt-2 text-[12px] text-muted">Laporan: {Object.entries(ov.reports).map(([k, v]) => k + " " + v).join(" · ") || "0"} · AI {ov.ai.label}</p>
+            </Sec>
+          )}
+          {off && (
+            <Sec label="Jejak audit" id="audit-log" aside={audit ? audit.length + " terbaru" : undefined}>
+              {!audit ? <div className="skel mt-3 h-24" /> : <ol className="mt-1 max-h-[420px] divide-y divide-line overflow-y-auto">{audit.slice(0, 40).map((a) => (
+                <li key={a.id} className="py-2 text-[12px]"><p className="flex justify-between gap-2"><span><span className="font-medium text-ink">{a.role_label}</span> <span className="text-muted">{ACT[a.action] || a.action}</span></span><span className="shrink-0 font-mono text-subtle">{wib(a.created_at, false)}</span></p>
+                  <p className="truncate font-mono text-[11px] text-subtle">{a.target?.slice(0, 8)}{a.details && "to" in a.details ? " → " + String(a.details.to) : ""}{a.details && "verdict" in a.details ? " · " + String(a.details.verdict) + " " + String(a.details.score) : ""}</p></li>))}</ol>}
+            </Sec>
+          )}
+          {off && <Publish />}
+        </div>
       </div>
     </div>
   );
 }
 
-function Stats() {
-  const [o, setO] = useState<Overview | null>(null);
-  useEffect(() => { api<Overview>("/api/v1/official/overview").then((r) => setO(r.data)).catch(() => undefined); }, []);
-  const n = (l: string) => o?.active_alerts.find((a) => a.level === l)?.n ?? 0;
-  const sat = o?.reports_24h.filter((r) => r.verified_by_satellite).reduce((s, r) => s + r.n, 0) ?? 0;
-  const pend = o?.reports_24h.filter((r) => r.status === "pending").reduce((s, r) => s + r.n, 0) ?? 0;
-  const items: [string, string][] = [["Alert Bahaya", String(n("bahaya"))], ["Alert Siaga", String(n("siaga"))], ["Poligon banjir 72j", o ? o.flood_polygons_72h.n + " · " + Number(o.flood_polygons_72h.area_km2).toFixed(1) + " km²" : "—"], ["Terkonfirmasi satelit 24j", String(sat)], ["Menunggu verifikasi", String(pend)]];
-  return (
-    <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-b border-line pb-4 sm:grid-cols-3 lg:grid-cols-5" data-testid="stats">
-      {items.map(([k, v]) => <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className="num mt-0.5 text-xl font-semibold">{o ? v : <span className="skel inline-block h-6 w-12" />}</dd></div>)}
-    </dl>
-  );
-}
+function Tile({ k, v }: { k: string; v: number | string | null }) { return <div><dt className="text-[12px] text-muted">{k}</dt><dd className="font-mono text-[24px] font-medium leading-tight tabular-nums">{v === null ? <span className="skel inline-block h-6 w-10" /> : v}</dd></div>; }
 
-function Queue() {
-  const { toast } = useApp();
-  const [items, setItems] = useState<Report[] | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const load = useCallback(async () => { setErr(null); try { setItems((await api<{ items: Report[] }>("/api/v1/official/verification-queue")).data.items); } catch (e) { setErr(e instanceof ApiError ? e.message : "Gagal"); } }, []);
-  useEffect(() => { load(); }, [load]);
-  const act = async (id: string, status: "verified" | "rejected") => {
-    try { await api("/api/v1/reports/" + id + "/verify", { method: "PATCH", json: { status } }); toast(status === "verified" ? "Laporan diverifikasi." : "Laporan ditolak.", status === "verified" ? "success" : "info"); setItems((x) => x?.filter((r) => r.id !== id) ?? null); }
-    catch (e) { toast(e instanceof ApiError ? e.message : "Gagal", "error"); }
-  };
+function RepRow({ r, role, onDone }: { r: Rep; role: string; onDone: () => void }) {
+  const { toast } = useApp(); const rk = RANK[role as keyof typeof RANK];
+  const [open, setOpen] = useState(false); const [busy, setBusy] = useState<string | null>(null); const [cross, setCross] = useState<Cross | null>(r.crosscheck); const [tl, setTl] = useState<Rep["timeline"]>();
+  useEffect(() => { if (open && !tl) j<Rep>("/api/v3/reports/" + r.id).then((d) => setTl(d.timeline)).catch(() => undefined); }, [open, tl, r.id]);
+  const act = async (action: string) => { setBusy(action); try { const d = await j<Rep>("/api/v3/reports/" + r.id, { method: "PATCH", json: { action, note: "via ruang operasi" } }); setTl(d.timeline); toast("Laporan " + d.status_label.toLowerCase() + ". Tercatat di audit log."); onDone(); } catch (e) { toast(e instanceof Error ? e.message : "Gagal", "error"); } finally { setBusy(null); } };
+  const recheck = async () => { setBusy("cross"); try { setCross(await j<Cross>("/api/v3/reports/" + r.id + "/crosscheck", { method: "POST" })); onDone(); } catch (e) { toast(e instanceof Error ? e.message : "Gagal", "error"); } finally { setBusy(null); } };
+  const B = (a: string, label: string, pri = false) => <button key={a} onClick={() => act(a)} disabled={!!busy} data-action={a} className={(pri ? btnPri : btnSec) + " h-11 px-3"}>{busy === a && <Loader2 className="size-4 animate-spin" />}{label}</button>;
   return (
-    <section>
-      <SectionTitle aside={<button onClick={load} aria-label="Muat ulang" className="motion inline-flex size-9 items-center justify-center rounded-md hover:bg-raised"><RefreshCw className="size-4" strokeWidth={SW} /></button>}>Antrean verifikasi</SectionTitle>
-      {err ? <div className="mt-3"><ErrorState message={err} onRetry={load} /></div> : items === null ? <ListSkeleton rows={3} /> : items.length === 0 ? <EmptyState title="Antrean kosong." body="Semua laporan sudah ditinjau." /> : (
-        <div className="overflow-x-auto">
-          <table className="mt-2 w-full text-sm" data-testid="queue-table">
-            <thead><tr className="text-left text-xs text-muted"><th className="px-3 py-2 font-medium">Jenis</th><th className="px-3 py-2 font-medium">Keterangan</th><th className="px-3 py-2 text-right font-medium">Masuk</th><th className="px-3 py-2 text-right font-medium">Aksi</th></tr></thead>
-            <tbody className="divide-y divide-line border-t border-line">
-              {items.map((r) => (
-                <tr key={r.id}><td className="px-3 py-2 capitalize">{r.type.replace("_", " ")}</td><td className="max-w-[280px] truncate px-3 py-2 text-muted">{r.description || "—"}</td><td className="num px-3 py-2 text-right text-muted">{timeAgo(r.created_at)}</td>
-                  <td className="px-3 py-1.5"><div className="flex justify-end gap-1.5"><Button size="sm" onClick={() => act(r.id, "verified")}><Check className="size-4 text-success" strokeWidth={SW} />Verifikasi</Button><Button size="sm" variant="ghost" onClick={() => act(r.id, "rejected")}><X className="size-4" strokeWidth={SW} />Tolak</Button></div></td></tr>
-              ))}
-            </tbody>
-          </table>
+    <li className="py-3" data-report={r.id}>
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-start justify-between gap-3 text-left">
+        <span className="min-w-0"><span className="block text-[14px] font-medium">{TYPE_LABEL[r.type]}{r.depth_cm ? " · " + r.depth_cm + " cm" : ""} <span className="font-mono text-[12px] font-normal text-subtle">{r.id.slice(0, 8)}</span></span>
+          <span className="block truncate text-[12px] text-muted">{r.description || "Tanpa keterangan"}</span>
+          <span className="block text-[12px] text-subtle">{wib(r.created_at)} · <span className="font-mono">{r.lat.toFixed(4)}, {r.lon.toFixed(4)}</span>{r.reporter_role && r.reporter_role !== "public" ? " · oleh " + (ROLE_LABEL[r.reporter_role] || r.reporter_role) : ""}</span></span>
+        <span className="shrink-0 text-right text-[12px]"><span className={"block font-medium " + (ST_TONE[r.status] || "")}>{r.status_label}</span>{cross && <span className="block font-mono text-subtle">cek {cross.score}/100</span>}</span>
+      </button>
+      {open && (
+        <div className="appear mt-3 space-y-3 pl-0 lg:pl-2">
+          {cross ? <CrossView c={cross} /> : <p className="text-[13px] text-muted">Belum dicek.</p>}
+          <div className="flex flex-wrap gap-2">
+            <button onClick={recheck} disabled={!!busy} className={btnSec + " h-11 px-3"} data-action="crosscheck">{busy === "cross" ? <Loader2 className="size-4 animate-spin" /> : <Satellite className="size-4" />}Cek ulang satelit</button>
+            {rk >= RANK.volunteer && r.status === "pending" && B("confirm", "Konfirmasi lapangan", rk === RANK.volunteer)}
+            {rk >= RANK.official && !["verified", "resolved", "rejected"].includes(r.status) && B("verify", "Verifikasi", true)}
+            {rk >= RANK.official && !["flagged", "resolved", "rejected"].includes(r.status) && B("flag", "Tandai")}
+            {rk >= RANK.official && !["rejected", "resolved"].includes(r.status) && B("reject", "Tolak")}
+            {rk >= RANK.admin && r.status !== "resolved" && B("resolve", "Selesaikan")}
+          </div>
+          {tl && <ol className="space-y-1 border-l border-line pl-3 text-[12px]">{tl.map((e, i) => <li key={i}><span className="font-medium">{e.to_label}</span> <span className="text-muted">· {e.actor_label}{e.note ? " · " + e.note : ""}</span> <span className="font-mono text-subtle">{wib(e.created_at, false)}</span></li>)}</ol>}
         </div>
       )}
-    </section>
-  );
-}
-
-function KelPicker({ value, onPick }: { value: Kelurahan[]; onPick: (k: Kelurahan[]) => void }) {
-  const [q, setQ] = useState(""); const [res, setRes] = useState<Kelurahan[]>([]);
-  useEffect(() => { if (q.length < 2) { setRes([]); return; } const t = setTimeout(() => api<{ items: Kelurahan[] }>("/api/v1/locations/search?q=" + encodeURIComponent(q)).then((r) => setRes(r.data.items.slice(0, 6))).catch(() => undefined), 200); return () => clearTimeout(t); }, [q]);
-  return (
-    <div>
-      <input className={inputCls} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari kelurahan" aria-label="Cari kelurahan" />
-      {res.length > 0 && <ul className="mt-1 rounded-md border border-line">{res.map((k) => <li key={k.adm4}><button className="motion min-h-11 w-full px-3 py-2 text-left text-sm hover:bg-raised" onClick={() => { if (!value.find((v) => v.adm4 === k.adm4)) onPick([...value, k]); setQ(""); setRes([]); }}>{k.kelurahan} <span className="text-muted">· {k.kotkab}</span></button></li>)}</ul>}
-      {value.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{value.map((k) => <button key={k.adm4} onClick={() => onPick(value.filter((v) => v.adm4 !== k.adm4))} className="motion inline-flex h-9 items-center gap-1.5 rounded-md border border-line px-2.5 text-sm">{k.kelurahan}<X className="size-3.5" strokeWidth={SW} /></button>)}</div>}
-    </div>
-  );
-}
-
-function Publish() {
-  const { toast } = useApp();
-  const [kels, setKels] = useState<Kelurahan[]>([]);
-  const [f, setF] = useState({ level: "siaga", title: "", short: "", long: "" });
-  const [confirm, setConfirm] = useState(false); const [busy, setBusy] = useState(false);
-  const valid = kels.length > 0 && f.title && f.short && f.long;
-  const publish = async () => {
-    setBusy(true);
-    try { const { data } = await api<{ delivery: { recipients: number } }>("/api/v1/official/alerts", { method: "POST", json: { level: f.level, title: f.title, message_short: f.short, message_long: f.long, kelurahan_codes: kels.map((k) => k.adm4) } });
-      toast("Alert dipublikasikan ke " + data.delivery.recipients + " penerima dalam geofence."); setF({ level: "siaga", title: "", short: "", long: "" }); setKels([]);
-    } catch (e) { toast(e instanceof ApiError ? e.message : "Gagal", "error"); } finally { setBusy(false); setConfirm(false); }
-  };
-  return (
-    <section className="space-y-3">
-      <SectionTitle>Publikasi alert resmi</SectionTitle>
-      <Field label="Geofence kelurahan" hint="Wajib. Tidak ada blast nasional."><KelPicker value={kels} onPick={setKels} /></Field>
-      <Field label="Level"><select className={inputCls} value={f.level} onChange={(e) => setF({ ...f, level: e.target.value })}><option value="waspada">Waspada</option><option value="siaga">Siaga</option><option value="bahaya">Bahaya</option></select></Field>
-      <Field label="Judul"><input className={inputCls} maxLength={120} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder="Banjir Siaga — Kampung Melayu" /></Field>
-      <Field label="Pesan singkat (push/WhatsApp)"><input className={inputCls} maxLength={200} value={f.short} onChange={(e) => setF({ ...f, short: e.target.value })} placeholder="Air naik di kelurahan Anda. Siapkan evakuasi." /></Field>
-      <Field label="Pesan lengkap"><textarea className={inputCls + " h-24 py-2"} maxLength={1000} value={f.long} onChange={(e) => setF({ ...f, long: e.target.value })} /></Field>
-      <Button variant={f.level === "bahaya" ? "danger" : "primary"} className="w-full" disabled={!valid} onClick={() => setConfirm(true)}>Publikasikan</Button>
-      <ConfirmDialog open={confirm} onClose={() => setConfirm(false)} loading={busy} title={"Publikasikan alert " + f.level.toUpperCase() + "?"} body={"Dikirim ke warga yang opt-in di " + kels.map((k) => k.kelurahan).join(", ") + ". Tindakan dicatat di audit log."} confirmLabel="Publikasikan" onConfirm={publish} />
-    </section>
-  );
-}
-
-function Recovery() {
-  const { toast } = useApp();
-  const [items, setItems] = useState<{ kelurahan_code: string; status: string; updated_at: string }[]>([]);
-  const [kels, setKels] = useState<Kelurahan[]>([]); const [stage, setStage] = useState<(typeof STAGES)[number]>("terdampak");
-  const load = useCallback(() => api<{ items: typeof items }>("/api/v1/official/recovery").then((r) => setItems(r.data.items)).catch(() => undefined), []);
-  useEffect(() => { load(); }, [load]);
-  const latest = Object.values(items.reduce<Record<string, (typeof items)[number]>>((m, r) => (m[r.kelurahan_code] ? m : { ...m, [r.kelurahan_code]: r }), {}));
-  return (
-    <section className="space-y-3">
-      <SectionTitle>Status pemulihan kelurahan</SectionTitle>
-      <div className="grid gap-2 sm:grid-cols-[1fr_180px_auto]"><KelPicker value={kels} onPick={(k) => setKels(k.slice(-1))} />
-        <select aria-label="Tahap" className={inputCls} value={stage} onChange={(e) => setStage(e.target.value as typeof stage)}>{STAGES.map((s) => <option key={s} value={s}>{s.replace("_", " ")}</option>)}</select>
-        <Button disabled={!kels[0]} onClick={async () => { await api("/api/v1/official/recovery", { method: "POST", json: { kelurahan_code: kels[0].adm4, status: stage } }); toast("Status pemulihan diperbarui."); setKels([]); load(); }}>Simpan</Button></div>
-      {latest.length === 0 ? <p className="text-sm text-muted">Belum ada kelurahan yang dilacak.</p> : (
-        <ul className="divide-y divide-line">{latest.map((r) => (
-          <li key={r.kelurahan_code} className="flex items-center justify-between gap-3 py-2.5 text-sm"><span className="num">{r.kelurahan_code}</span>
-            <span className="flex items-center gap-1">{STAGES.map((s, i) => <span key={s} title={s} className={"h-1.5 w-8 rounded-full " + (i <= STAGES.indexOf(r.status as (typeof STAGES)[number]) ? (r.status === "pulih" ? "bg-success" : "bg-accent") : "bg-raised")} />)}<span className="ml-2 w-28 text-right text-xs text-muted">{r.status.replace("_", " ")}</span></span></li>))}</ul>
-      )}
-    </section>
-  );
-}
-
-function Health() {
-  const [d, setD] = useState<{ status: string; checks: Check_[] } | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [m, setM] = useState<{ dlq_size: number; cache: { hit_ratio: number } } | null>(null);
-  const load = useCallback(async () => { setErr(null); try { setD((await api<{ status: string; checks: Check_[] }>("/health/deep")).data); setM((await api<{ dlq_size: number; cache: { hit_ratio: number } }>("/api/v1/official/metrics")).data); } catch (e) { setErr(e instanceof ApiError ? e.message : "Gagal"); } }, []);
-  useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, [load]);
-  return (
-    <section data-testid="health-panel">
-      <SectionTitle aside={d && <StatusDot level={d.status === "ok" ? "normal" : d.status === "degraded" ? "waspada" : "bahaya"} className="text-xs" />}>Kesehatan sistem</SectionTitle>
-      {err ? <div className="mt-3"><ErrorState message={err} onRetry={load} /></div> : !d ? <ListSkeleton rows={3} /> : (
-        <table className="mt-1 w-full text-sm"><tbody className="divide-y divide-line">
-          {d.checks.map((c) => <tr key={c.name}><td className="py-2"><span className="inline-flex items-center gap-2"><span className={"size-2 rounded-full " + (c.ok ? "bg-success" : "bg-danger")} />{CHECK_LABEL[c.name] || c.name}</span></td><td className="py-2 text-xs text-muted">{c.ok ? "Normal" : "Gangguan"}</td><td className="num py-2 text-right text-muted">{c.latency_ms.toFixed(0)} ms</td></tr>)}
-          {m && <tr><td className="py-2">DLQ</td><td className="py-2 text-xs text-muted">pesan tertahan</td><td className="num py-2 text-right">{m.dlq_size}</td></tr>}
-          {m && <tr><td className="py-2">Cache hit</td><td /><td className="num py-2 text-right">{Math.round(m.cache.hit_ratio * 100)}%</td></tr>}
-        </tbody></table>
-      )}
-    </section>
-  );
-}
-
-
-const WATCH = [
-  { adm4: "31.75.03.1001", name: "Kampung Melayu" }, { adm4: "32.75.01.1001", name: "Bekasijaya" },
-  { adm4: "33.74.02.1001", name: "Bandarharjo" }, { adm4: "17.71.03.1001", name: "Berkas" },
-];
-
-/** Plan 73: minimal proof-of-life for judges — data sources, alerts, delivery, DLQ, AI mode, daily AI insight, de-escalation. */
-function AdminMinimal() {
-  const { data } = useLiving(30000);
-  const { toast } = useApp();
-  const [daily, setDaily] = useState<{ headline: string; focus: string[]; mode: string; generated_at: string } | null>(null);
-  const [areas, setAreas] = useState<AreaStatus[]>([]);
-  const [target, setTarget] = useState<AreaStatus | null>(null);
-  const loadAreas = useCallback(() => Promise.all(WATCH.map((w) => api<AreaStatus>("/api/v1/area/" + w.adm4 + "/status").then((r) => r.data).catch(() => null))).then((x) => setAreas(x.filter(Boolean) as AreaStatus[])), []);
-  useEffect(() => { api<{ headline: string; focus: string[]; mode: string; generated_at: string }>("/api/v1/ai/insight/daily").then((r) => setDaily(r.data)).catch(() => undefined); loadAreas(); }, [loadAreas]);
-  if (!data) return <div className="mt-6 skel h-40" />;
-  const tiles: [string, string][] = [
-    ["Alert aktif", String(data.active_alerts_total)], ["Laporan terverifikasi 24j", String(data.verified_reports_24h)],
-    ["Delivery 24j", data.delivery_success_24h === null ? "—" : Math.round(data.delivery_success_24h * 100) + "%"], ["DLQ", String(data.dlq_size)],
-  ];
-  return (
-    <section className="mt-6 grid gap-6 rounded-lg border border-line bg-surface p-4 lg:grid-cols-3" data-testid="admin-minimal">
-      <div>
-        <SectionTitle aside={<span className="num text-xs text-muted">uptime {Math.floor(data.uptime_s / 3600)}j {Math.floor((data.uptime_s % 3600) / 60)}m</span>}>Sumber data</SectionTitle>
-        <SourceStatusList data={data} />
-        <p className="num mt-2 text-xs text-muted">Loop pemantauan · {data.loop?.last_run ? timeAgo(data.loop.last_run) : "—"} · AI {modeLabel(data.ai.mode)}</p>
-      </div>
-      <div>
-        <SectionTitle>Bukti sistem hidup</SectionTitle>
-        <dl className="mt-2 grid grid-cols-2 gap-3">{tiles.map(([k, v]) => <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className="num text-xl font-semibold">{v}</dd></div>)}</dl>
-        {daily && (
-          <div className="mt-3 border-t border-line pt-3" data-testid="daily-insight">
-            <AiBadge mode={daily.mode} at={daily.generated_at} />
-            <p className="mt-1 text-sm font-semibold">{daily.headline}</p>
-            <ul className="mt-1 space-y-0.5 text-xs text-muted">{daily.focus.slice(0, 3).map((f) => <li key={f} className="truncate">{f}</li>)}</ul>
-          </div>
-        )}
-      </div>
-      <div>
-        <SectionTitle>Status wilayah · de-eskalasi</SectionTitle>
-        <ul className="mt-1 divide-y divide-line" data-testid="area-watch">{areas.map((a) => (
-          <li key={a.adm4} className="flex items-center justify-between gap-2 py-2 text-sm">
-            <span className="min-w-0 truncate">{a.kelurahan}</span>
-            <span className="flex shrink-0 items-center gap-2"><LevelBadge level={a.level} className="text-xs" />
-              {a.level_num >= 1 && <Button size="sm" variant="secondary" onClick={() => setTarget(a)}>Turunkan</Button>}</span>
-          </li>))}
-        </ul>
-      </div>
-      <ConfirmDialog open={!!target} title={"Nyatakan aman · " + (target?.kelurahan ?? "")} body="Alert aktif di wilayah ini diakhiri dan warga melihat status Aman · Risiko menurun. Tercatat di audit log."
-        confirmLabel="Nyatakan aman" onClose={() => setTarget(null)}
-        onConfirm={async () => { if (!target) return; try { await api("/api/v1/area/" + target.adm4 + "/deescalate", { method: "POST", json: { to_level: "normal", note: "Air surut" } }); toast("Status diturunkan ke Normal."); loadAreas(); } catch { toast("Terjadi kesalahan. Coba lagi nanti.", "error"); } setTarget(null); }} />
-    </section>
+    </li>
   );
 }

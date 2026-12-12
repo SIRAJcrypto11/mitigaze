@@ -43,7 +43,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
 
   const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
-  const items = showOfficial ? [...NAV, { href: "/official", label: "Resmi", icon: ShieldCheck }] : NAV;
+  const items = showOfficial ? [...NAV, { href: "/official", label: "Ops", icon: ShieldCheck }] : NAV;
 
   return (
     <div className="flex min-h-dvh flex-col lg:flex-row">
@@ -55,14 +55,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           {items.map(({ href, label, icon: Icon }) => (
             <Link key={href} href={href} aria-current={active(href) ? "page" : undefined}
               className={"motion flex h-11 items-center gap-3 rounded-md px-3 text-sm " + (active(href) ? "bg-raised font-medium text-ink" : "text-muted hover:bg-surface hover:text-ink")}>
-              <Icon className={"size-5 " + (active(href) ? "text-accent" : "")} strokeWidth={SW} />{label === "Resmi" ? "Dashboard Resmi" : label}
+              <Icon className={"size-5 " + (active(href) ? "text-accent" : "")} strokeWidth={SW} />{label === "Ops" ? "Ruang operasi" : label}
             </Link>
           ))}
         </nav>
         <div className="space-y-3 border-t border-line p-4 text-xs text-muted">
           <LivingPulse />
           <div className="flex items-center gap-2"><span className={"size-2 rounded-full " + (online ? "bg-success-dot" : "bg-danger-dot")} />{online ? "Terhubung" : "Mode offline"}</div>
-          <div className="mt-1 truncate">{role === "public" ? "Belum masuk" : (userName || "Pengguna") + " · " + role}</div>
+          <div className="mt-1 truncate">{role === "public" ? "Tamu · belum masuk" : (userName || "Pengguna") + " · " + ({ citizen: "Warga", volunteer: "Relawan", official: "Petugas BPBD", admin: "Admin BPBD", owner: "Owner" } as Record<string, string>)[role]}</div>
         </div>
       </aside>
 

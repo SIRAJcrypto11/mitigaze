@@ -28,6 +28,8 @@ const ago = (iso?: string | null) => { if (!iso) return "—"; const s = (Date.n
 const DOT: Record<Lvl, string> = { normal: "bg-ok", waspada: "bg-warn", siaga: "bg-alert", bahaya: "bg-danger" };
 const TXT: Record<Lvl, string> = { normal: "text-ok-ink", waspada: "text-warn-ink", siaga: "text-alert-ink", bahaya: "text-danger" };
 const DEFAULT = { lat: -6.225, lon: 106.87 };
+type Tab = "ringkas" | "cuaca" | "gempa";
+const TABS: [Tab, string][] = [["ringkas", "Ringkasan"], ["cuaca", "Cuaca & skor"], ["gempa", "Gempa"]];
 const BASEMAPS: { k: Basemap; label: string; note: string }[] = [
   { k: "terang", label: "Terang", note: "Esri Light Gray · OpenStreetMap" }, { k: "satelit", label: "Satelit", note: "Esri World Imagery" }, { k: "s2", label: "Sentinel-2", note: "EOX cloudless 2024" },
 ];
@@ -43,7 +45,7 @@ export default function PetaPage() {
   const [sentinel, setSentinel] = useState<FC>(); const [radar, setRadar] = useState<{ host: string; path: string; time: number } | null>(null);
   const [sel, setSel] = useState<Picked | null>(null);
   const [q, setQ] = useState(""); const [hits, setHits] = useState<{ name: string; detail: string; lat: number; lon: number; source: string }[]>([]);
-  const [layersOpen, setLayersOpen] = useState(false); const [expanded, setExpanded] = useState(false); const [locating, setLocating] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(false); const [tab, setTab] = useState<Tab>("ringkas"); const [expanded, setExpanded] = useState(false); const [locating, setLocating] = useState(false);
   const bboxRef = useRef<string>("");
 
   useEffect(() => { try { const s = JSON.parse(localStorage.getItem("mg:pt") || "null"); if (s?.lat) { setPt(s); setView({ center: [s.lon, s.lat], zoom: 9, key: 0 }); } const b = localStorage.getItem("mg:basemap") as Basemap | null; if (b) setBasemap(b); } catch {} }, []);
@@ -72,7 +74,7 @@ export default function PetaPage() {
     get<FC>("/api/v2/sentinel?bbox=" + key).then(setSentinel).catch(() => undefined);
   }, []);
   const onPick = useCallback((lon: number, lat: number) => { setPt({ lat, lon }); setSel(null); }, []);
-  const onFeature = useCallback((f: Picked | null) => { setSel(f); if (f) setExpanded(true); }, []);
+  const onFeature = useCallback((f: Picked | null) => { setSel(f); if (f) { setExpanded(false); setLayersOpen(false); } }, []);
 
   useEffect(() => {
     if (q.trim().length < 2) { setHits([]); return; }
@@ -118,13 +120,14 @@ export default function PetaPage() {
         </div>
         <div className="pointer-events-auto flex flex-col gap-2">
           <button aria-label="Lapisan peta" aria-expanded={layersOpen} onClick={() => setLayersOpen((x) => !x)} className={"float flex size-11 items-center justify-center rounded-lg " + (layersOpen ? "bg-ink text-surface" : "bg-surface text-ink")}><Layers className="size-5" strokeWidth={SW} /></button>
+          <Link href={"/lapor?lat=" + pt.lat.toFixed(5) + "&lon=" + pt.lon.toFixed(5)} aria-label="Laporkan kondisi di titik ini" className="float flex size-11 items-center justify-center rounded-lg bg-ink text-surface lg:hidden"><Megaphone className="size-5" strokeWidth={SW} /></Link>
           <button aria-label="Gunakan lokasi saya" onClick={locate} className="float flex size-11 items-center justify-center rounded-lg bg-surface text-ink">{locating ? <Loader2 className="size-5 animate-spin" strokeWidth={SW} /> : <LocateFixed className="size-5" strokeWidth={SW} />}</button>
         </div>
       </div>
 
       {layersOpen && (
-        <div className="float appear absolute right-3 top-[68px] z-30 w-[min(320px,calc(100vw-24px))] rounded-xl bg-surface p-3 lg:right-[412px]" data-testid="layer-panel">
-          <p className="px-1 text-xs font-medium text-muted">Peta dasar</p>
+        <div className="float appear absolute inset-x-0 bottom-[calc(var(--nav-h)+var(--safe-b))] z-30 max-h-[70dvh] overflow-y-auto rounded-t-2xl bg-surface p-3 lg:inset-x-auto lg:bottom-auto lg:right-[412px] lg:top-[68px] lg:w-[320px] lg:rounded-xl" data-testid="layer-panel">
+          <div className="flex items-center justify-between px-1"><p className="text-xs font-medium text-muted">Peta dasar</p><button onClick={() => setLayersOpen(false)} className="flex h-11 items-center gap-1 text-[13px] font-medium text-ink lg:hidden" aria-label="Tutup lapisan">Selesai<X className="size-4" strokeWidth={SW} /></button></div>
           <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg bg-raised p-1" role="radiogroup" aria-label="Peta dasar">
             {BASEMAPS.map((b) => <button key={b.k} role="radio" aria-checked={basemap === b.k} onClick={() => setBasemap(b.k)} className={"h-10 rounded-md text-sm " + (basemap === b.k ? "bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(15,23,42,.12)]" : "text-muted")}>{b.label}</button>)}
           </div>
@@ -138,15 +141,24 @@ export default function PetaPage() {
         </div>
       )}
 
-      {/* telemetry panel: bottom sheet on mobile, side panel on desktop */}
-      <section aria-label="Kondisi live titik terpilih" data-testid="panel"
-        className={"float absolute inset-x-0 bottom-[calc(var(--nav-h)+var(--safe-b))] z-20 flex flex-col rounded-t-2xl bg-surface transition-[max-height] duration-300 ease-out lg:inset-y-3 lg:bottom-3 lg:left-auto lg:right-3 lg:max-h-none lg:w-[384px] lg:rounded-2xl " + (expanded ? "max-h-[72dvh]" : "max-h-[252px]")}>
-        <button onClick={() => setExpanded((x) => !x)} aria-label={expanded ? "Ciutkan panel" : "Buka detail"} className="flex h-6 shrink-0 items-center justify-center lg:hidden"><span className="h-1 w-10 rounded-full bg-line" /></button>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 lg:pt-4">
-          {sel ? <FeatureDetail sel={sel} onClose={() => setSel(null)} /> : null}
-          <Header info={info} loading={infoLoading} err={infoErr} lvl={lvl} onRetry={() => loadPoint(pt)} expanded={expanded} onExpand={() => setExpanded(true)} />
-          {info && <Details info={info} quakes={quakes} quakeAt={quakeAt} onQuake={(x) => go(x.lat, x.lon, 7)} pt={pt} />}
-        </div>
+      {/* single exclusive surface: point sheet OR feature inspector OR (mobile) layer drawer; map stays visible */}
+      <section aria-label={sel ? "Detail objek peta" : "Kondisi live titik terpilih"} data-testid="panel" data-state={expanded ? "expanded" : "peek"}
+        style={{ ["--peek" as string]: sel ? "320px" : "304px" }}
+        className={"sheet float absolute inset-x-0 bottom-[calc(var(--nav-h)+var(--safe-b))] z-20 flex h-[min(72dvh,620px)] flex-col rounded-t-2xl bg-surface lg:inset-y-3 lg:bottom-3 lg:left-auto lg:right-3 lg:h-auto lg:w-[384px] lg:rounded-2xl " + (expanded ? "sheet-open " : "") + (layersOpen ? "max-lg:hidden" : "")}>
+        <button onClick={() => setExpanded((x) => !x)} aria-label={expanded ? "Ciutkan panel" : "Buka detail"} className="flex h-7 shrink-0 touch-none items-center justify-center lg:hidden"><span className="h-1 w-10 rounded-full bg-line" /></button>
+        {sel ? (
+          <div className="sheet-scroll min-h-0 flex-1 px-4 pb-4 lg:pt-4"><FeatureDetail sel={sel} onClose={() => setSel(null)} /></div>
+        ) : (
+          <>
+            <div className="shrink-0 px-4 lg:pt-4"><Header info={info} loading={infoLoading} err={infoErr} lvl={lvl} onRetry={() => loadPoint(pt)} expanded={expanded} onExpand={() => setExpanded(true)} />
+              {info && <div className="mt-3 grid grid-cols-3 gap-1 rounded-lg bg-raised p-1" role="tablist" aria-label="Rincian">{TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} onClick={() => { setTab(k); setExpanded(true); }} className={"h-9 rounded-md text-[13px] " + (tab === k ? "bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(15,23,42,.12)]" : "text-muted")}>{l}</button>)}</div>}
+            </div>
+            <div className="sheet-scroll min-h-0 flex-1 px-4 pb-3">{info && <Details info={info} tab={tab} quakes={quakes} quakeAt={quakeAt} onQuake={(x) => go(x.lat, x.lon, 7)} />}</div>
+            <div className="shrink-0 border-t border-line px-4 py-2.5">
+              <Link href={"/lapor?lat=" + pt.lat.toFixed(5) + "&lon=" + pt.lon.toFixed(5)} data-testid="report-cta" className="flex h-12 items-center justify-center gap-2 rounded-lg bg-ink text-sm font-medium text-surface"><Megaphone className="size-4" strokeWidth={SW} />Laporkan kondisi di titik ini</Link>
+            </div>
+          </>
+        )}
       </section>
     </div>
   );
@@ -174,7 +186,6 @@ function Header({ info, loading, err, lvl, onRetry, expanded, onExpand }: { info
         <Stat k="6 jam ke depan" v={w ? w.next6h_mm.toFixed(1) : "—"} u="mm" />
         <Stat k="Debit sungai" v={r ? "P" + r.percentile : "—"} u={r ? r.peak_m3s.toFixed(0) + " m³/s" : "tidak ada"} />
       </dl>
-      {!expanded && <button onClick={onExpand} className="mt-1 flex h-10 w-full items-center justify-center gap-1 text-[13px] font-medium text-muted lg:hidden"><ChevronUp className="size-4" strokeWidth={SW} />Rincian sumber & skor</button>}
     </div>
   );
 }
@@ -182,11 +193,11 @@ function Stat({ k, v, u }: { k: string; v: string; u: string }) {
   return <div className="bg-surface px-1 py-2"><dt className="text-[11px] text-muted">{k}</dt><dd className="font-mono text-base font-medium tabular-nums">{v}</dd><dd className="text-[11px] text-subtle">{u}</dd></div>;
 }
 
-function Details({ info, quakes, quakeAt, onQuake, pt }: { info: Point; quakes: Quake[]; quakeAt: string | null; onQuake: (q: Quake) => void; pt: { lat: number; lon: number } }) {
+function Details({ info, tab, quakes, quakeAt, onQuake }: { info: Point; tab: Tab; quakes: Quake[]; quakeAt: string | null; onQuake: (q: Quake) => void }) {
   const hours = info.weather?.hourly ?? []; const max = Math.max(1, ...hours.map((h) => h.mm));
   return (
-    <div className="mt-4 space-y-5 text-sm">
-      {hours.length > 0 && (
+    <div className="mt-3 space-y-5 text-sm" data-tab={tab}>
+      {tab === "cuaca" && hours.length > 0 && (
         <section>
           <H t="Hujan per jam, 24 jam" s={"Open-Meteo · " + ago(info.weather!.fetched_at)} />
           <div className="mt-2 flex h-16 items-end gap-[2px]" aria-label="Grafik curah hujan per jam">
@@ -195,7 +206,7 @@ function Details({ info, quakes, quakeAt, onQuake, pt }: { info: Point; quakes: 
           <div className="mt-1 flex justify-between font-mono text-[11px] text-subtle"><span>{hours[0].time.slice(11, 16)}</span><span>maks {max === 1 && !hours.some((h) => h.mm) ? "0" : max.toFixed(1)} mm</span><span>{hours.at(-1)!.time.slice(11, 16)}</span></div>
         </section>
       )}
-      <section>
+      {tab === "cuaca" && <section>
         <H t="Komposisi skor" s={"dihitung " + wib(info.risk.computed_at)} />
         <table className="mt-2 w-full text-left text-[13px]"><tbody>
           {info.risk.factors.map((f) => <tr key={f.key} className="border-t border-line align-top"><td className="py-2 pr-2"><span className="block">{f.label}</span><span className="block text-[12px] text-muted">{f.value}</span><span className="block text-[11px] text-subtle">{f.source}{f.at ? " · " + ago(f.at) : ""}</span></td>
@@ -203,24 +214,25 @@ function Details({ info, quakes, quakeAt, onQuake, pt }: { info: Point; quakes: 
         </tbody></table>
         <p className="mt-1 text-[12px] text-subtle">{info.risk.method}</p>
         {info.sources_down.length > 0 && <p className="mt-1 text-[12px] text-warn-ink">Sumber tertunda: {info.sources_down.join(", ")}. Bobot dinormalisasi.</p>}
-      </section>
-      {info.bmkg && (
+      </section>}
+      {tab === "cuaca" && info.bmkg && (
         <section>
           <H t={"Prakiraan BMKG · " + info.bmkg.desa} s={ago(info.bmkg.fetched_at)} />
           <ul className="mt-2 grid grid-cols-4 gap-2">{info.bmkg.next.slice(0, 8).map((n) => <li key={n.local_datetime} className="rounded-md bg-raised px-2 py-1.5"><span className="block font-mono text-[11px] text-muted">{n.local_datetime.slice(11, 16)}</span><span className="block truncate text-[12px]">{n.desc}</span><span className="block font-mono text-[11px] text-subtle">{n.tp_mm} mm · {n.temp_c}°</span></li>)}</ul>
         </section>
       )}
-      <section>
+      {tab === "ringkas" && <section>
         <H t="Langkah yang disarankan" s={info.ai.mode} />
         <ul className="mt-2 space-y-1.5">{info.ai.actions.map((a) => <li key={a} className="flex gap-2"><span className="mt-2 size-1 shrink-0 rounded-full bg-ink" />{a}</li>)}</ul>
-      </section>
-      <section>
+        <p className="mt-3 text-[12px] text-muted">Sumber: {info.risk.factors.length} faktor live · skor dihitung {wib(info.risk.computed_at)}. Buka tab Cuaca & skor untuk rincian.</p>
+      </section>}
+      {tab === "gempa" && <section>
         <H t="Gempa terkini BMKG" s={quakeAt ? ago(quakeAt) : ""} />
         <ul className="mt-1 divide-y divide-line">{quakes.slice(0, 6).map((x) => <li key={x.id}><button onClick={() => onQuake(x)} className="flex min-h-12 w-full items-center gap-3 py-2 text-left">
           <span className="w-12 shrink-0 font-mono text-base font-medium tabular-nums">M{x.magnitude.toFixed(1)}</span>
           <span className="min-w-0 flex-1"><span className="block truncate text-[13px]">{x.location}</span><span className="block text-[12px] text-muted">{wib(x.occurred_at, true)} · {x.depth_km} km · {x.tsunami?.toLowerCase().includes("tidak") ? "tidak berpotensi tsunami" : x.tsunami || (x.felt ? "dirasakan" : "")}</span></span></button></li>)}</ul>
-      </section>
-      <Link href={"/lapor?lat=" + pt.lat.toFixed(5) + "&lon=" + pt.lon.toFixed(5)} className="flex h-12 items-center justify-center gap-2 rounded-lg bg-ink text-sm font-medium text-surface"><Megaphone className="size-4" strokeWidth={SW} />Laporkan kondisi di titik ini</Link>
+      </section>}
+      
       <p className="text-[11px] leading-relaxed text-subtle">Data: BMKG, Open-Meteo, GloFAS/Copernicus EMS, PetaBencana.id, Copernicus Sentinel (CDSE), RainViewer. Peta: Esri, © OpenStreetMap, EOX. MitiGaze bukan pengganti peringatan resmi BMKG/BNPB/BPBD. Respons {info.timings_ms} ms.</p>
     </div>
   );
@@ -238,9 +250,9 @@ function FeatureDetail({ sel, onClose }: { sel: Picked; onClose: () => void }) {
     rows = [["Waktu", wib(String(p.created_at), true)], ["Kedalaman air", p.depth_cm ? p.depth_cm + " cm" : "—"], ["Keterangan", String(p.text || "—")]]; }
   else if (sel.layer === "floods") { kind = "Genangan PetaBencana"; title = String(p.name) + ", " + p.parent; rows = [["Kota", String(p.city)], ["Diperbarui", wib(String(p.last_updated), true)]]; }
   return (
-    <div className="mb-4 border-b border-line pb-4" data-testid="feature-detail">
+    <div className="pb-2" data-testid="feature-detail">
       <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="text-[12px] text-muted">{kind}</p><h2 className="text-base font-semibold capitalize leading-snug">{title}</h2></div>
-        <button aria-label="Tutup detail" onClick={onClose} className="-mr-2 flex size-11 shrink-0 items-center justify-center text-muted"><X className="size-5" strokeWidth={SW} /></button></div>
+        <button aria-label="Kembali ke titik" onClick={onClose} className="-mr-2 flex h-11 shrink-0 items-center gap-1 px-2 text-[13px] font-medium text-ink"><X className="size-4" strokeWidth={SW} />Tutup</button></div>
       {img && <img src={img} alt={"Pratinjau " + kind} loading="lazy" className="mt-2 max-h-48 w-full rounded-lg bg-raised object-contain" />}
       <dl className="mt-2 text-[13px]">{rows.map(([k, v]) => <div key={k} className="flex gap-3 border-t border-line py-1.5 first:border-0"><dt className="w-28 shrink-0 text-muted">{k}</dt><dd className="min-w-0 break-words">{v}</dd></div>)}</dl>
       {link && <a href={link} target="_blank" rel="noreferrer" className="mt-2 inline-flex h-11 items-center gap-1.5 text-sm font-medium text-accent underline-offset-4 hover:underline">{sel.layer === "sentinel" ? "Buka di Copernicus Browser" : "Buka sumber"}<ExternalLink className="size-3.5" strokeWidth={SW} /></a>}

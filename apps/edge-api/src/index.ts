@@ -4,12 +4,12 @@ import {
   quakes, weather, fetchJson, stacSearch, floodPolygon, seedHistory, activePolygons, computeRisk, areaStatus, deescalate, brief, compact, assessReport, dailyInsight, aiStatus, aiCfg, breakers, HttpError, centroidOf,
 } from "./core";
 import { shim } from "./db";
-import { quakesV2, floodsV2, sentinelV2, searchV2, pointV2, listReportsV2, createReportV2, purgeSynthetic } from "./live";
+import { quakesV2, floodsV2, sentinelV2, searchV2, pointV2, listReportsV2, purgeSynthetic } from "./live";
+import { RANK, ROLE_LABEL, hazards, briefing, crosscheck, repV3, triage, timeline, audit as audit3, auditList, migrate } from "./ops";
 export { MitiStore } from "./db";
 
 const ATTR: Record<string, string> = { flood: "Citra banjir: Sentinel-1 (ESA/Copernicus)", bmkg: "Data cuaca & gempa: BMKG", osm: "Peta dasar: © OpenStreetMap contributors" };
 const DISCLAIMER = "MitiGaze bukan pengganti peringatan resmi BMKG/BNPB/BPBD.";
-const RANK: Record<string, number> = { public: 0, citizen: 1, volunteer: 2, official: 3, admin: 4 };
 const STATUS_LABEL: Record<string, string> = { menunggu: "Menunggu", terkonfirmasi_satelit: "Terkonfirmasi Satelit", terverifikasi_relawan: "Terverifikasi", ditolak: "Ditolak" };
 const ERR: Record<number, string> = { 429: "Terlalu banyak percobaan. Tunggu sebentar.", 500: "Terjadi kesalahan. Coba lagi nanti." };
 const TYPES = ["banjir", "genangan", "longsor", "gempa", "pohon_tumbang", "jalan_putus", "lainnya"];
@@ -102,7 +102,7 @@ async function livingSnapshot(env: Env) {
 
 async function livingLoop(env: Env) {
   const det: any = { ok: true };
-  try { await purgeSynthetic(env); const t = await quakes(env, "autogempa"); det.bmkg = t.meta.cache; } catch (e: any) { det.ok = false; det.error = String(e?.message).slice(0, 80); }
+  try { await purgeSynthetic(env); await migrate(env); const t = await quakes(env, "autogempa"); det.bmkg = t.meta.cache; } catch (e: any) { det.ok = false; det.error = String(e?.message).slice(0, 80); }
   await kvSet(env, "hb:living_loop", det);
 }
 
@@ -120,20 +120,25 @@ on("GET", "/health/deep", async ({ env }) => {
     check("bmkg", async () => { const q = await quakes(env, "autogempa"); return q.meta.cache + " · M" + q.items[0]?.magnitude; }),
     check("cdse_stac", async () => { const k = await one(env, "SELECT max(at) t, count(*) n FROM kv WHERE k LIKE 'v2:stac:%'"); if (!k?.t) throw new Error("belum ada scene"); return k.t + " · " + k.n + " cache area"; }),
     check("ai_layer", async () => aiStatus(env).label),
+    check("open_meteo", async () => { const k = await one(env, "SELECT max(at) t FROM kv WHERE k LIKE 'v2:om%'"); if (!k?.t) throw new Error("belum ada data"); return "sinkron " + k.t; }),
+    check("glofas", async () => { const k = await one(env, "SELECT max(at) t FROM kv WHERE k LIKE 'v2:g%'"); if (!k?.t) throw new Error("belum ada data"); return "sinkron " + k.t; }),
+    check("petabencana", async () => { const k = await kvGet(env, "v2:petabencana"); if (!k) throw new Error("belum ada data"); return (k.v?.reports?.features?.length ?? 0) + " laporan 7 hari · " + k.at; }),
   ]);
-  const crit = checks.filter((c) => ["d1", "geofence"].includes(c.name));
+  const crit = checks.filter((c) => ["d1", "geofence"].includes(c.name)); checks.forEach((c: any) => { if (c.name === "d1") c.label = "Data store (SQLite DO)"; });
   return { status: crit.every((c) => c.ok) ? (checks.every((c) => c.ok) ? "ok" : "degraded") : "down", checks, time: now() };
 });
 
 // auth
 on("POST", "/api/v1/auth/demo-login", async ({ env, body }) => {
-  if (env.DEMO_MODE !== "true") throw new HttpError(403, "Mode demo nonaktif");
-  const b = await body(); const role = ["citizen", "volunteer", "official"].includes(b.role) ? b.role : b.role === "admin" ? "official" : "citizen";
-  const names: Record<string, string> = { citizen: "Warga Demo", volunteer: "Relawan Demo", official: "Petugas BPBD Demo" };
-  const name = String(b.name || names[role]).slice(0, 60);
+  if (env.DEMO_MODE !== "true") throw new HttpError(403, "Mode uji peran nonaktif");
+  const b = await body(); const role = ["citizen", "volunteer", "official", "admin", "owner"].includes(b.role) ? b.role : "citizen";
+  if (RANK[role] >= RANK.official && (env as any).STAFF_CODE && String(b.code || "") !== (env as any).STAFF_CODE) throw new HttpError(403, "Kode akses petugas salah.");
+  const names: Record<string, string> = { citizen: "Warga Uji", volunteer: "Relawan Uji", official: "Petugas BPBD Uji", admin: "Admin BPBD Uji", owner: "Owner MitiGaze" };
+  const name = String(b.name || names[role]).replace(/<[^>]*>/g, "").slice(0, 60);
   let u = await one(env, "SELECT id FROM users WHERE display_name=? AND role=?", name, role);
   if (!u) { u = { id: uid() }; await run(env, "INSERT INTO users(id, role, display_name, created_at) VALUES (?,?,?,?)", u.id, role, name, now()); }
-  return { access_token: await sign(env, { sub: u.id, role }), token_type: "bearer", role, display_name: name, demo: true };
+  await audit3(env, { user_id: u.id, role }, "auth.login", role, { name });
+  return { access_token: await sign(env, { sub: u.id, role }), token_type: "bearer", role, role_label: ROLE_LABEL[role], display_name: name, demo: true };
 });
 on("POST", "/api/v1/auth/magic-link", async ({ env, body }) => {
   const b = await body(); const email = String(b.email || "").trim().toLowerCase(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(422, "Email tidak valid");
@@ -338,7 +343,46 @@ on("GET", "/api/v2/sentinel", async ({ env, ctx, url }) => { const b = (url.sear
 on("GET", "/api/v2/search", async ({ env, ctx, url }) => searchV2(env, ctx, url.searchParams.get("q") || ""));
 on("GET", "/api/v2/point", async ({ env, ctx, url }) => pointV2(env, ctx, Number(url.searchParams.get("lat")), Number(url.searchParams.get("lon"))));
 on("GET", "/api/v2/reports", async ({ env }) => listReportsV2(env));
-on("POST", "/api/v2/reports", async ({ env, req, body }) => createReportV2(env, req, await body()));
+on("POST", "/api/v2/reports", async ({ env, req, ctx, p, body }) => createReport3(env, req, ctx, p, await body()));
+
+// ---------- v3: operations (roles, triage, audit, hazards, AI briefing) ----------
+const rl3 = new Map<string, number[]>();
+const RTYPES = ["banjir", "genangan", "longsor", "gempa", "pohon_tumbang", "jalan_putus", "lainnya"];
+async function createReport3(env: Env, req: Request, ctx: ExecutionContext, p: { user_id: string | null; role: string }, b: any) {
+  await migrate(env);
+  const cid = String(b.client_id || "").slice(0, 64) || null;
+  if (cid) { const ex = await one(env, "SELECT * FROM reports WHERE client_id=?", cid); if (ex) return { ...repV3(ex), duplicate_submit: true }; }
+  const ip = req.headers.get("cf-connecting-ip") || "x"; const hits = (rl3.get(ip) || []).filter((t) => Date.now() - t < 600_000);
+  if (hits.length >= (RANK[p.role] >= RANK.official ? 30 : 5)) throw new HttpError(429, "Terlalu banyak percobaan. Tunggu sebentar."); hits.push(Date.now()); rl3.set(ip, hits);
+  const lat = Number(b.lat), lon = Number(b.lon); if (!(lat > -12 && lat < 7 && lon > 94 && lon < 142)) throw new HttpError(422, "Lokasi harus di Indonesia. Aktifkan GPS atau pilih titik di peta.");
+  const type = RTYPES.includes(b.type) ? b.type : null; if (!type) throw new HttpError(422, "Pilih jenis kejadian.");
+  const depth = b.depth_cm == null || b.depth_cm === "" ? null : Math.max(0, Math.min(500, Math.round(Number(b.depth_cm))));
+  const desc = String(b.description || "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 280) || null;
+  const id = uid(), at = now();
+  await run(env, "INSERT INTO reports(id, user_id, lat, lon, type, description, status, sat, confidence, created_at, public_visible, depth_cm, reporter_role, client_id) VALUES (?,?,?,?,?,?, 'pending', 0, 0.3, ?, 1, ?, ?, ?)", id, p.user_id, +lat.toFixed(5), +lon.toFixed(5), type, desc, at, depth, p.role, cid);
+  await run(env, "INSERT INTO report_events(id, report_id, from_status, to_status, actor, actor_id, note, created_at) VALUES (?,?,?,?,?,?,?,?)", uid(), id, null, "pending", p.role === "public" ? "warga" : p.role, p.user_id, b.queued_at ? "dikirim dari antrean offline (" + String(b.queued_at).slice(0, 19) + ")" : null, at);
+  await audit3(env, p, "report.create", id, { type, lat: +lat.toFixed(3), lon: +lon.toFixed(3), offline: !!b.queued_at });
+  const row = await one(env, "SELECT * FROM reports WHERE id=?", id);
+  let check: any = null; try { check = await crosscheck(env, ctx, row); } catch {}
+  return { ...repV3({ ...row, ai: check ? JSON.stringify(check) : null }), text: desc, status_text: "menunggu verifikasi" };
+}
+on("GET", "/api/v3/hazards", async ({ env, ctx }) => hazards(env, ctx));
+on("GET", "/api/v3/briefing", async ({ env, ctx }) => briefing(env, ctx));
+on("GET", "/api/v3/reports", async ({ env, p, url }) => { need(p, "volunteer"); await migrate(env); const st = url.searchParams.get("status");
+  const rows = await all(env, "SELECT * FROM reports WHERE created_at > ? " + (st ? "AND status=? " : "") + "ORDER BY created_at DESC LIMIT 200", ...(st ? [ago(14 * 24 * H), st] : [ago(14 * 24 * H)]));
+  const counts = await all(env, "SELECT status, count(*) n FROM reports GROUP BY status"); return { items: rows.map(repV3), counts: Object.fromEntries(counts.map((c: any) => [c.status, c.n])) }; });
+on("GET", "/api/v3/reports/lookup", async ({ env, url }) => { await migrate(env); const ids = (url.searchParams.get("ids") || "").split(",").filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 20); if (!ids.length) return { items: [] };
+  const rows = await all(env, "SELECT * FROM reports WHERE id IN (" + ids.map(() => "?").join(",") + ")", ...ids); return { items: rows.map((r: any) => ({ ...repV3(r), lat: +r.lat.toFixed(3), lon: +r.lon.toFixed(3) })) }; });
+on("GET", "/api/v3/reports/{id}", async ({ env, p, m }) => { await migrate(env); const r = await one(env, "SELECT * FROM reports WHERE id=?", m[1]); if (!r) throw new HttpError(404, "Laporan tidak ditemukan");
+  if (!r.public_visible && (RANK[p.role] ?? 0) < RANK.volunteer) throw new HttpError(404, "Laporan tidak ditemukan"); return { ...repV3(r), timeline: await timeline(env, r.id) }; });
+on("POST", "/api/v3/reports/{id}/crosscheck", async ({ env, ctx, p, m }) => { need(p, "volunteer"); const r = await one(env, "SELECT * FROM reports WHERE id=?", m[1]); if (!r) throw new HttpError(404, "Laporan tidak ditemukan");
+  const c = await crosscheck(env, ctx, r); await audit3(env, p, "report.crosscheck", r.id, { score: c.score, verdict: c.verdict }); return c; });
+on("PATCH", "/api/v3/reports/{id}", async ({ env, p, m, body }) => { need(p, "volunteer"); await migrate(env); return triage(env, p, m[1], await body()); });
+on("GET", "/api/v3/audit", async ({ env, p }) => { need(p, "official"); return { items: await auditList(env, 80) }; });
+on("GET", "/api/v3/admin/overview", async ({ env, p }) => { need(p, "admin"); await migrate(env);
+  const [users, reps, aud, au24] = await Promise.all([all(env, "SELECT role, count(*) n FROM users GROUP BY role"), all(env, "SELECT status, count(*) n FROM reports GROUP BY status"), one(env, "SELECT count(*) n FROM audit_log"), one(env, "SELECT count(*) n FROM audit_log WHERE created_at > ?", ago(24 * H))]);
+  return { users: Object.fromEntries(users.map((u: any) => [u.role, u.n])), reports: Object.fromEntries(reps.map((r: any) => [r.status, r.n])), audit_total: aud?.n || 0, audit_24h: au24?.n || 0, ai: aiStatus(env), living: await livingSnapshot(env), roles: ROLE_LABEL }; });
+
 
 // ---------- fetch / CORS / errors ----------
 function corsHeaders(env: Env, req: Request): Record<string, string> {

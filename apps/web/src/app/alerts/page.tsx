@@ -1,156 +1,99 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { MapPin, Smartphone, MessageCircle, Mail, Trash2, UserPlus } from "lucide-react";
-import { api, ApiError, fmtWib, type Alert, type Kelurahan } from "@/lib/api";
-import { useApp } from "@/lib/store";
-import { Button, ConfirmDialog, EmptyState, ErrorState, Field, ListSkeleton, Notice, SectionTitle, StatusDot, SW, Toggle, inputCls } from "@/components/ui";
-import { LoginGate } from "@/components/LoginGate";
+import { useRouter } from "next/navigation";
+import { MapPin, ArrowDownRight, ArrowUpRight, ExternalLink } from "lucide-react";
 import { API_ORIGIN } from "@/lib/api";
-import Link from "next/link";
+import { jc, wib, ago, PageHead, Sec, Level, LV_RULE, TYPE_LABEL, btnPri, btnSec, type Hazards, type Area, type Lvl } from "@/lib/v3";
+import { SubscribePanel } from "@/components/SubscribePanel";
 
-type Live = { location: { name: string; detail: string }; risk: { score: number; level: "normal" | "waspada" | "siaga" | "bahaya"; label: string; computed_at: string }; ai: { headline: string; actions: string[]; mode: string } };
-type Qk = { id: string; magnitude: number; location: string; occurred_at: string; depth_km: number; felt: string | null; tsunami: string | null };
-
-const FILTERS = [["semua", "Semua"], ["bahaya", "Bahaya"], ["siaga", "Siaga"], ["waspada", "Waspada"]] as const;
-const CH_ICON = { push: Smartphone, whatsapp: MessageCircle, email: Mail };
+type Live = { location: { name: string; detail: string }; risk: { score: number; level: Lvl; label: string; computed_at: string }; ai: { headline: string; actions: string[]; mode: string } };
+const FILTERS: [string, string][] = [["aktif", "Waspada ke atas"], ["semua", "Semua area"]];
 
 export default function AlertsPage() {
-  const [filter, setFilter] = useState<(typeof FILTERS)[number][0]>("semua");
-  const [items, setItems] = useState<Alert[] | null>(null);
-  const [err, setErr] = useState<string | null>(null);
-  const [stale, setStale] = useState(false);
-  const [live, setLive] = useState<Live | null>(null);
-  const [qk, setQk] = useState<Qk[] | null>(null);
+  const router = useRouter();
+  const [hz, setHz] = useState<Hazards | null>(null); const [stale, setStale] = useState(false); const [err, setErr] = useState<string | null>(null);
+  const [live, setLive] = useState<Live | null>(null); const [filter, setFilter] = useState("aktif"); const [safe, setSafe] = useState(false);
+  const load = useCallback(async () => { try { const r = await jc<Hazards>("/api/v3/hazards"); setHz(r.data); setStale(r.stale); setErr(null); } catch { setErr("Mode offline. Data terakhir belum tersedia."); } }, []);
   useEffect(() => {
+    load(); const t = setInterval(load, 60_000);
     let pt = { lat: -6.225, lon: 106.87 }; try { const s = JSON.parse(localStorage.getItem("mg:pt") || "null"); if (s?.lat) pt = s; } catch {}
     fetch(API_ORIGIN + "/api/v2/point?lat=" + pt.lat.toFixed(4) + "&lon=" + pt.lon.toFixed(4)).then((r) => r.json()).then(setLive).catch(() => undefined);
-    fetch(API_ORIGIN + "/api/v2/quakes").then((r) => r.json()).then((d) => setQk(d.items.filter((x: Qk) => x.felt || x.magnitude >= 5).slice(0, 8))).catch(() => setQk([]));
-  }, []);
-  const load = useCallback(async () => {
-    setErr(null);
-    try { const r = await api<{ items: Alert[] }>("/api/v1/alerts?limit=100"); setItems(r.data.items); setStale(r.stale); }
-    catch (e) { setErr(e instanceof ApiError ? e.message : "Gagal memuat"); }
-  }, []);
-  useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, [load]);
-  const shown = (items || []).filter((a) => filter === "semua" || a.level === filter);
+    return () => clearInterval(t);
+  }, [load]);
+  const show = (a: { lat: number; lon: number }) => { localStorage.setItem("mg:pt", JSON.stringify({ lat: a.lat, lon: a.lon })); router.push("/"); };
+  const areas = (hz ? (filter === "aktif" ? hz.active : hz.areas) : []).slice(0, 30);
+  const lv = live?.risk.level;
 
   return (
-    <div className="mx-auto w-full max-w-5xl gap-8 p-4 lg:grid lg:grid-cols-[1fr_340px] lg:p-6">
-      <section>
-        <h1 className="text-2xl font-semibold">Peringatan</h1>
-        <p className="mt-1 text-sm text-muted">Dalam geofence Anda · urut keparahan.</p>
-        {live && (
-          <div className="mt-4 rounded-xl border border-line bg-surface p-4" data-testid="live-status">
-            <div className="flex items-baseline justify-between gap-3"><p className="text-sm font-medium">{live.location.name} <span className="font-normal text-muted">· {live.location.detail}</span></p><span className="font-mono text-sm tabular-nums">{Math.round(live.risk.score)}/100</span></div>
-            <div className="mt-1"><StatusDot level={live.risk.level} /></div>
-            <p className="mt-2 text-sm">{live.ai.headline}</p>
-            <ul className="mt-2 space-y-1 text-sm text-muted">{live.ai.actions.map((a) => <li key={a}>{a}</li>)}</ul>
-            <p className="mt-2 text-[12px] text-subtle">Data live, dihitung {fmtWib(live.risk.computed_at)} · {live.ai.mode} · <Link href="/" className="underline underline-offset-4">rincian di peta</Link></p>
-          </div>
-        )}
-        <h2 className="mt-6 text-sm font-semibold">Gempa signifikan BMKG (M5+ atau dirasakan)</h2>
-        {qk === null ? <ListSkeleton rows={2} /> : qk.length === 0 ? <p className="mt-2 text-sm text-muted">Tidak ada gempa signifikan di daftar BMKG terbaru.</p> : (
-          <ul className="mt-1 divide-y divide-line" data-testid="quake-alerts">{qk.map((x) => <li key={x.id} className="py-3"><p className="text-sm"><span className="font-mono font-medium">M{x.magnitude.toFixed(1)}</span> · {x.location}</p><p className="text-[12px] text-muted">{fmtWib(x.occurred_at)} · kedalaman {x.depth_km} km{x.felt ? " · dirasakan " + x.felt : ""}{x.tsunami ? " · " + x.tsunami : ""}</p></li>)}</ul>
-        )}
-        <h2 className="mt-6 text-sm font-semibold">Peringatan banjir di geofence Anda</h2>
-        <div className="mt-4 flex gap-1.5 overflow-x-auto" role="tablist">
-          {FILTERS.map(([k, l]) => (
-            <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)} className={"motion h-9 shrink-0 rounded-md border px-3 text-sm " + (filter === k ? "border-ink/40 bg-raised font-medium" : "border-line text-muted")}>{l}</button>
-          ))}
-        </div>
-        {stale && <div className="mt-3"><Notice tone="warn">Mode offline. Data terakhir ditampilkan.</Notice></div>}
-        <div className="mt-2">
-          {err ? <div className="mt-3"><ErrorState message={err} onRetry={load} /></div> : items === null ? <ListSkeleton /> : shown.length === 0 ? <EmptyState title="Tidak ada peringatan aktif" body="Wilayah Anda aman saat ini." /> : (
-            <ul className="divide-y divide-line" data-testid="alert-list">
-              {shown.map((a) => (
-                <li key={a.id} className="appear py-4">
-                  <div className="flex items-center justify-between gap-3"><StatusDot level={a.level} /><span className="num text-xs text-muted">{fmtWib(a.starts_at)} · #{a.sequence}</span></div>
-                  <h3 className="mt-1.5 text-base font-semibold">{a.title}</h3>
-                  <p className="mt-1 text-sm">{a.message_short}</p>
-                  <details className="mt-1 text-sm text-muted"><summary className="motion inline-flex min-h-11 cursor-pointer items-center text-ink">Detail lengkap</summary><p className="pb-2">{a.message_long}</p></details>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-                    {a.evacuation_point && <span className="inline-flex items-center gap-1.5 text-ink"><MapPin className="size-4 text-success" strokeWidth={SW} />{a.evacuation_point.name}</span>}
-                    <span className="inline-flex items-center gap-2">{(a.level === "waspada" ? ["push"] : ["push", "whatsapp", "email"]).map((c) => { const I = CH_ICON[c as keyof typeof CH_ICON]; return <span key={c} className="inline-flex items-center gap-1"><I className="size-3.5" strokeWidth={SW} />{c === "push" ? "Push" : c === "whatsapp" ? "WhatsApp" : "Email"}</span>; })}</span>
-                    <span>{a.source === "official" ? "Resmi BPBD" : "Otomatis MitiGaze"}</span>
-                  </div>
-                </li>
-              ))}
-            </ul>
+    <div className="mx-auto w-full max-w-6xl px-4 pb-8 pt-4 lg:px-8 lg:pt-8">
+      <PageHead kicker="Peringatan" title="Peringatan" sub="Status titik Anda dan area aktif di Indonesia. Dihitung ulang tiap 5 menit dari BMKG, Open-Meteo, GloFAS, dan PetaBencana." />
+      {stale && <p className="mt-3 text-[13px] text-warn-ink">Mode offline. Data terakhir ditampilkan ({hz ? ago(hz.generated_at) : "—"}).</p>}
+      <div className="mt-6 gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0 space-y-8">
+          <Sec label="Titik Anda" id="live-status" aside={live ? "dihitung " + wib(live.risk.computed_at, false) : undefined}>
+            {!live ? <div className="mt-3 space-y-2"><div className="skel h-6 w-48" /><div className="skel h-4 w-full" /></div> : (
+              <div className={"mt-3 border-l-[3px] pl-3 " + LV_RULE[live.risk.level]}>
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="min-w-0 text-[17px] font-semibold leading-snug">{live.location.name}<span className="block text-[13px] font-normal text-muted">{live.location.detail}</span></p>
+                  <p className="shrink-0 text-right"><span className="font-mono text-[26px] font-medium tabular-nums">{Math.round(live.risk.score)}</span><span className="text-[12px] text-subtle">/100</span><br /><Level l={live.risk.level} /></p>
+                </div>
+                <p className="mt-2 text-[14px]">{lv === "normal" ? "Wilayah Anda aman saat ini. " : ""}{live.ai.headline}</p>
+                <ol className="mt-2 space-y-1 text-[14px] text-muted">{live.ai.actions.map((a, i) => <li key={a} className="flex gap-2"><span className="font-mono text-[12px] text-subtle">{i + 1}</span>{a}</li>)}</ol>
+                {lv === "bahaya" && !safe && <div className="mt-3 flex gap-2"><button className={btnPri + " h-12 flex-1"} onClick={() => router.push("/")}>Lihat area</button><button className={btnSec + " h-12 flex-1"} onClick={() => setSafe(true)}>Saya aman</button></div>}
+                <p className="mt-2 text-[12px] text-subtle">{live.ai.mode} · bukan peringatan resmi BMKG/BPBD</p>
+              </div>
+            )}
+          </Sec>
+
+          <Sec label={"Area aktif" + (hz ? " · " + hz.active.length + " dari " + hz.areas.length : "")} id="hazard-areas" aside={hz ? "diperbarui " + ago(hz.generated_at) : undefined}>
+            <div className="mt-2 flex gap-1" role="tablist">{FILTERS.map(([k, l]) => <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)} className={"motion h-11 rounded-md px-3 text-[13px] " + (filter === k ? "bg-ink font-medium text-surface" : "text-muted hover:bg-raised")}>{l}</button>)}</div>
+            {err && !hz ? <p className="mt-3 text-[14px] text-muted">{err} <button onClick={load} className="h-11 font-medium text-ink underline underline-offset-4">Coba lagi</button></p>
+              : !hz ? <div className="mt-3 space-y-3">{[0, 1, 2].map((i) => <div key={i} className="skel h-16" />)}</div>
+              : areas.length === 0 ? <p className="mt-3 text-[14px] text-muted">Tidak ada peringatan aktif. Semua area pantauan Normal.</p>
+              : <ul className="mt-1 divide-y divide-line">{areas.map((a) => <AreaRow key={a.key} a={a} onShow={() => show(a)} />)}</ul>}
+            {hz && <p className="mt-2 text-[11px] text-subtle">{hz.method}</p>}
+          </Sec>
+
+          {hz && hz.transitions.length > 0 && (
+            <Sec label="Perubahan level terbaru" id="transitions">
+              <ul className="mt-1 divide-y divide-line">{hz.transitions.slice(0, 8).map((t, i) => (
+                <li key={i} className="flex items-center gap-3 py-2 text-[13px]">{t.kind === "de-eskalasi" ? <ArrowDownRight className="size-4 shrink-0 text-ok-ink" /> : <ArrowUpRight className="size-4 shrink-0 text-warn-ink" />}
+                  <span className="min-w-0 flex-1 truncate">{t.area}: {t.from} → {t.to}{t.kind === "de-eskalasi" ? " · risiko menurun" : ""}</span><span className="shrink-0 font-mono text-[12px] text-subtle">{wib(t.at)}</span></li>))}</ul>
+            </Sec>
           )}
+
+          <Sec label="Gempa signifikan BMKG · 72 jam" id="quake-alerts" aside="M5+ atau dirasakan">
+            {!hz ? <div className="skel mt-3 h-12" /> : hz.significant_quakes.length === 0 ? <p className="mt-3 text-[14px] text-muted">Tidak ada gempa M5+ atau dirasakan dalam 72 jam.</p> : (
+              <ul className="mt-1 divide-y divide-line">{hz.significant_quakes.map((x) => (
+                <li key={x.id}><button onClick={() => show(x)} className="flex min-h-14 w-full items-start gap-3 py-2.5 text-left hover:bg-raised/60">
+                  <span className="w-14 shrink-0 font-mono text-[18px] font-medium tabular-nums">M{x.magnitude.toFixed(1)}</span>
+                  <span className="min-w-0"><span className="block text-[14px]">{x.location}</span><span className="block text-[12px] text-muted">{wib(x.occurred_at)} · kedalaman {x.depth_km} km{x.felt ? " · dirasakan " + x.felt : ""}{x.tsunami ? " · " + x.tsunami.toLowerCase() : ""}</span></span></button></li>))}</ul>
+            )}
+          </Sec>
         </div>
-      </section>
-      <SubscribePanel />
+        <div className="mt-10 lg:mt-0"><SubscribePanel /></div>
+      </div>
     </div>
   );
 }
 
-interface Sub { subscribed: boolean; channels?: Record<string, boolean>; min_level?: string; quiet_start?: string | null; quiet_end?: string | null; push_devices?: number; family?: { id: string; name: string; phone: string; opted_in: boolean }[]; }
-
-function SubscribePanel() {
-  const { signedIn, toast } = useApp();
-  const [sub, setSub] = useState<Sub | null>(null);
-  const [ch, setCh] = useState({ push: true, whatsapp: false, email: false });
-  const [minLevel, setMinLevel] = useState("waspada");
-  const [quiet, setQuiet] = useState({ s: "", e: "" });
-  const [phone, setPhone] = useState("");
-  const [kq, setKq] = useState(""); const [kres, setKres] = useState<Kelurahan[]>([]); const [kel, setKel] = useState<Kelurahan | null>(null);
-  const [radius, setRadius] = useState(2000);
-  const [fam, setFam] = useState({ name: "", phone: "" });
-  const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState(false);
-
-  const load = useCallback(async () => {
-    try { const { data } = await api<Sub>("/api/v1/alerts/subscribe"); setSub(data); if (data.channels) setCh({ push: !!data.channels.push, whatsapp: !!data.channels.whatsapp, email: !!data.channels.email }); if (data.min_level) setMinLevel(data.min_level); setQuiet({ s: data.quiet_start?.slice(0, 5) || "", e: data.quiet_end?.slice(0, 5) || "" }); } catch { setSub({ subscribed: false }); }
-  }, []);
-  useEffect(() => { if (signedIn) load(); }, [signedIn, load]);
-  useEffect(() => { if (kq.length < 2) { setKres([]); return; } const t = setTimeout(() => api<{ items: Kelurahan[] }>("/api/v1/locations/search?q=" + encodeURIComponent(kq)).then((r) => setKres(r.data.items.slice(0, 6))).catch(() => undefined), 220); return () => clearTimeout(t); }, [kq]);
-
-  if (!signedIn) return <aside className="mt-8 lg:mt-0"><SectionTitle>Langganan peringatan</SectionTitle><div className="mt-3"><LoginGate why="Masuk untuk memilih lokasi dan channel peringatan Anda." /></div></aside>;
-
-  const save = async () => {
-    setBusy(true);
-    try {
-      if (kel) await api("/api/v1/locations", { method: "POST", json: { kelurahan_code: kel.adm4, radius_m: radius } });
-      await api("/api/v1/alerts/subscribe", { method: "POST", json: { channels: ch, min_level: minLevel, quiet_start: quiet.s || null, quiet_end: quiet.e || null, ...(phone ? { phone } : {}) } });
-      toast("Langganan disimpan. Anda akan menerima peringatan untuk lokasi Anda."); setKel(null); await load();
-    } catch (e) { toast(e instanceof ApiError ? e.message : "Gagal menyimpan", "error"); } finally { setBusy(false); }
-  };
-
+function AreaRow({ a, onShow }: { a: Area; onShow: () => void }) {
+  const [open, setOpen] = useState(false);
   return (
-    <aside className="mt-8 space-y-4 lg:mt-0" data-testid="subscribe-panel">
-      <SectionTitle aside={<span className="text-xs">{sub?.subscribed ? <span className="text-success">● Aktif</span> : <span className="text-muted">Belum aktif</span>}</span>}>Langganan peringatan</SectionTitle>
-      <Field label="Kelurahan" hint={kel ? kel.kecamatan + " · " + kel.kotkab : "Lokasi tersimpan dikelola di halaman Saya"}>
-        <input className={inputCls} value={kel ? kel.kelurahan : kq} onChange={(e) => { setKel(null); setKq(e.target.value); }} placeholder="Cari kelurahan" />
-      </Field>
-      {!kel && kres.length > 0 && <ul className="-mt-2 rounded-md border border-line">{kres.map((k) => <li key={k.adm4}><button className="motion min-h-11 w-full px-3 py-2 text-left text-sm hover:bg-raised" onClick={() => { setKel(k); setKres([]); }}>{k.kelurahan} <span className="text-muted">· {k.kotkab}</span></button></li>)}</ul>}
-      <Field label={"Radius geofence: " + (radius >= 1000 ? (radius / 1000).toFixed(1) + " km" : radius + " m")}><input type="range" min={100} max={10000} step={100} value={radius} onChange={(e) => setRadius(+e.target.value)} className="h-11 w-full accent-[var(--accent)]" /></Field>
-      <div className="divide-y divide-line border-y border-line">
-        <Toggle checked={ch.push} onChange={(v) => setCh({ ...ch, push: v })} label="Push di perangkat ini" sub="Gratis, paling cepat" />
-        <Toggle checked={ch.whatsapp} onChange={(v) => setCh({ ...ch, whatsapp: v })} label="WhatsApp" sub="Siaga ke atas" />
-        <Toggle checked={ch.email} onChange={(v) => setCh({ ...ch, email: v })} label="Email" sub="Siaga ke atas" />
-      </div>
-      {ch.whatsapp && <Field label="Nomor WhatsApp" hint="Format +62…"><input className={inputCls} inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+6281234567890" /></Field>}
-      <Field label="Level minimal"><select className={inputCls} value={minLevel} onChange={(e) => setMinLevel(e.target.value)}><option value="waspada">Waspada</option><option value="siaga">Siaga</option><option value="bahaya">Bahaya</option></select></Field>
-      <div className="grid grid-cols-2 gap-3"><Field label="Jam diam mulai"><input type="time" className={inputCls} value={quiet.s} onChange={(e) => setQuiet({ ...quiet, s: e.target.value })} /></Field><Field label="Selesai"><input type="time" className={inputCls} value={quiet.e} onChange={(e) => setQuiet({ ...quiet, e: e.target.value })} /></Field></div>
-      <p className="-mt-2 text-xs text-muted">Peringatan Bahaya tetap dikirim saat jam diam.</p>
-      <Button variant="primary" className="w-full" onClick={save} loading={busy}>Simpan langganan</Button>
-
-      <SectionTitle>Kontak keluarga ({sub?.family?.length ?? 0}/3)</SectionTitle>
-      {(sub?.family || []).map((f) => (
-        <div key={f.id} className="flex items-center justify-between gap-2 text-sm"><span>{f.name} <span className="num text-muted">{f.phone}</span></span>
-          <span className="flex items-center gap-2"><span className={"text-xs " + (f.opted_in ? "text-success" : "text-accent")}>{f.opted_in ? "● Opt-in" : "● Menunggu"}</span>
-            <button aria-label={"Hapus " + f.name} className="motion inline-flex size-11 items-center justify-center rounded-md hover:bg-raised" onClick={async () => { await api("/api/v1/alerts/family/" + f.id, { method: "DELETE" }); load(); }}><Trash2 className="size-4" strokeWidth={SW} /></button></span></div>
-      ))}
-      {(sub?.family?.length ?? 0) < 3 && (
-        <div className="grid grid-cols-[1fr_1fr_auto] gap-2">
-          <input aria-label="Nama keluarga" className={inputCls} placeholder="Nama" value={fam.name} onChange={(e) => setFam({ ...fam, name: e.target.value })} />
-          <input aria-label="Nomor keluarga" className={inputCls} placeholder="+62…" inputMode="tel" value={fam.phone} onChange={(e) => setFam({ ...fam, phone: e.target.value })} />
-          <Button aria-label="Tambah keluarga" onClick={async () => { try { await api("/api/v1/alerts/family", { method: "POST", json: fam }); setFam({ name: "", phone: "" }); toast("Undangan opt-in dibuat. Keluarga harus mengonfirmasi sendiri."); load(); } catch (e) { toast(e instanceof ApiError ? e.message : "Gagal", "error"); } }}><UserPlus className="size-4" strokeWidth={SW} /></Button>
+    <li className={"border-l-[3px] py-3 pl-3 " + LV_RULE[a.level]}>
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-start justify-between gap-3 text-left">
+        <span className="min-w-0"><span className="block text-[15px] font-semibold">{a.name}</span>
+          <span className="block text-[12px] text-muted">{a.reports_48h ? a.reports_48h + " laporan 48 jam · " + Object.keys(a.types).map((t) => TYPE_LABEL[t] || t).join(", ") + " · " : ""}hujan {a.rain_past24_mm ?? "—"} mm lalu / {a.rain_next24_mm ?? "—"} mm ke depan{a.river_pct != null ? " · debit P" + a.river_pct : ""}</span>
+          {a.deescalated && <span className="block text-[12px] text-ok-ink">Risiko menurun dari {a.deescalated.from} · {wib(a.deescalated.at)}</span>}</span>
+        <span className="shrink-0 text-right"><Level l={a.level} /><span className="block font-mono text-[12px] tabular-nums text-subtle">{a.score}/100{a.trend === "naik" ? " ↑" : a.trend === "turun" ? " ↓" : ""}</span></span>
+      </button>
+      {open && (
+        <div className="appear mt-2 space-y-2 text-[13px]">
+          <ul className="space-y-0.5 text-muted">{a.why.map((w) => <li key={w}>· {w}</li>)}</ul>
+          {a.samples.map((s, i) => <blockquote key={i} className="border-l border-line pl-2 text-[13px]">{s.text}<span className="block text-[11px] text-subtle">PetaBencana.id · {wib(s.at)}{s.url && <> · <a href={s.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline underline-offset-2">sumber<ExternalLink className="size-3" /></a></>}</span></blockquote>)}
+          <button onClick={onShow} className="inline-flex h-11 items-center gap-1.5 font-medium text-accent"><MapPin className="size-4" />Lihat di peta</button>
         </div>
       )}
-      {sub?.subscribed && <Button variant="ghost" className="w-full text-danger" onClick={() => setConfirm(true)}>Berhenti berlangganan</Button>}
-      <ConfirmDialog open={confirm} onClose={() => setConfirm(false)} title="Berhenti berlangganan?" body="Anda tidak akan menerima peringatan lagi di semua channel. Lokasi tersimpan tetap ada." confirmLabel="Berhenti"
-        onConfirm={async () => { await api("/api/v1/alerts/subscribe", { method: "DELETE" }); setConfirm(false); toast("Langganan dihentikan.", "info"); load(); }} />
-    </aside>
+    </li>
   );
 }
