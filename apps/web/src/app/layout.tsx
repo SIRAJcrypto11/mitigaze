@@ -30,7 +30,7 @@ const themeInit = "try{var p=localStorage.getItem('mg:theme')||'light';var r=p==
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="id" data-theme="light" className={geist.variable + " " + geistMono.variable} suppressHydrationWarning>
-      <head><script dangerouslySetInnerHTML={{ __html: themeInit }} /></head>
+      <head><link rel="preconnect" href="https://tiles.openfreemap.org" crossOrigin="" /><link rel="dns-prefetch" href="https://tiles.openfreemap.org" /><script dangerouslySetInnerHTML={{ __html: themeInit }} /></head>
       <body>
         <AppProvider><AppShell>{children}</AppShell></AppProvider>
       </body>

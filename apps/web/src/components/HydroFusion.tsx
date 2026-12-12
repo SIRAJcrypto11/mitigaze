@@ -1,5 +1,5 @@
 "use client";
-// MitiGaze v4.0 — Hydro-Fusion 48 jam: compact preview row (Ringkasan) + detail drawer (mobile bottom sheet / desktop modal).
+// MitiGaze v4.1 — Hydro-Fusion 48 jam: compact preview row (Ringkasan) + detail drawer (mobile bottom sheet / desktop modal).
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight, X, Mountain, Droplets, Waves, Clock } from "lucide-react";
@@ -64,7 +64,7 @@ function HydroSheet({ d, onClose }: { d: Hydro; onClose: () => void }) {
       <div className="appear relative flex max-h-[90dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-surface shadow-2xl lg:max-h-[86dvh] lg:w-[760px] lg:rounded-2xl">
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 pb-3 pt-4 lg:px-6">
           <div className="min-w-0">
-            <p className="text-[12px] font-medium uppercase tracking-[0.08em] text-subtle">Hydro-Fusion Engine · v4.0</p>
+            <p className="text-[12px] font-medium uppercase tracking-[0.08em] text-subtle">Hydro-Fusion Engine · v4.1</p>
             <h2 id="hydro-title" className="text-[19px] font-semibold leading-tight tracking-[-0.02em]">Hydro-Fusion 48 Jam</h2>
             <p className="mt-1 flex flex-wrap items-center gap-x-2 text-[14px]"><span className={"inline-flex items-center gap-1.5 font-medium " + TXT[d.status]}><span className={"size-2 rounded-full " + DOT[d.status]} />{d.status} · skor {d.fusion_score}/100</span><span className="text-muted">Pemicu utama: {d.primary_driver}</span></p>
           </div>
@@ -84,8 +84,27 @@ function HydroSheet({ d, onClose }: { d: Hydro; onClose: () => void }) {
               <li className="rounded-xl bg-raised px-3.5 py-3"><p className="text-[12px] font-semibold text-muted">BPBD / Pemda · mitigasi struktural</p><p className="mt-0.5 text-[14.5px] leading-snug">{d.guidance.bpbd}</p></li>
             </ol>
             <p className="mt-1.5 text-[11.5px] text-subtle">{d.guidance.mode === "ai_gateway" ? "Disusun AI Gateway app.snishop.com dari angka di atas" : "Disusun aturan Hydro-Fusion (mode resilien)"} · dihitung {new Date(d.generated_at).toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit" }).replace(".", ":")} WIB</p></div>
-          <details className="mt-4 text-[12.5px] text-muted"><summary className="cursor-pointer select-none py-1 font-medium text-ink">Cara menghitung</summary><p className="mt-1 leading-relaxed">{d.method}</p>
-            <p className="mt-1 leading-relaxed">Titik hulu: {up.dir} ({up.lat.toFixed(3)}, {up.lon.toFixed(3)}) elevasi {nf(up.elevation_m, 0)} m vs titik ini {nf(d.location.elevation_m, 0)} m. Hujan hulu 48 jam ke depan {nf(d.upstream_rain_next_48h_mm)} mm (puncak {nf(d.upstream_peak_mmh)} mm/jam).</p></details>
+          <details className="mt-4 rounded-xl border border-line px-3.5 py-1 text-[13px] text-muted" data-testid="hydro-method"><summary className="cursor-pointer select-none py-2 text-[14px] font-medium text-ink">Cara menghitung & alat ukur</summary>
+            <div className="space-y-4 pb-3 leading-relaxed">
+              <section><h4 className="text-[13px] font-semibold text-ink">1. Alat ukur & sumber data live</h4>
+                <ul className="mt-1 list-disc space-y-1 pl-4">
+                  <li><b className="font-medium text-ink">Sentinel-1 SAR</b> (Copernicus): radar menembus awan; genangan tampak gelap pada citra. Jejak scene terbaru ada di layer peta.</li>
+                  <li><b className="font-medium text-ink">DEM elevasi</b> (Open-Meteo/Copernicus 90 m): membandingkan 4 arah ±14 km untuk menemukan titik hulu. Titik ini {nf(d.location.elevation_m, 0)} m, hulu {up.dir} {nf(up.elevation_m, 0)} m.</li>
+                  <li><b className="font-medium text-ink">Kelembapan tanah 0–28 cm</b> (Open-Meteo): lapisan 0–7 cm {nf(d.soil_moisture_m3["0_7cm"], 3)} dan 7–28 cm {nf(d.soil_moisture_m3["7_28cm"], 3)} m³/m³ → kejenuhan {nf(d.soil_saturation_pct, 0)}%.</li>
+                  <li><b className="font-medium text-ink">Hujan lokal & hulu</b> (Open-Meteo): 24 jam {nf(d.local_rain_24h_mm)} mm lokal, {nf(d.upstream_rain_24h_mm)} mm hulu; prakiraan 48 jam hulu {nf(d.upstream_rain_next_48h_mm)} mm.</li>
+                  <li><b className="font-medium text-ink">Debit sungai GloFAS</b> (Copernicus EMS): {nf(d.river_now_m3s)} m³/s sekarang, tren {rise == null ? "tidak tersedia" : (rise > 0 ? "+" : "") + nf(rise, 0) + "% menuju puncak 48 jam"}.</li>
+                  <li><b className="font-medium text-ink">Laporan terverifikasi</b>: BMKG, PetaBencana.id, dan foto kamera warga yang lolos verifikasi keaslian.</li>
+                </ul></section>
+              <section><h4 className="text-[13px] font-semibold text-ink">2. Rumus skor & jeda aliran</h4>
+                <p className="mt-1">Per jendela 3 jam, risiko komposit 0–100 = kejenuhan tanah <b className="font-medium text-ink">12</b> + hujan anteseden 24 jam <b className="font-medium text-ink">13</b> + hujan lokal × faktor tanah <b className="font-medium text-ink">30</b> + hujan hulu × lereng × faktor tanah <b className="font-medium text-ink">25</b> + kenaikan debit GloFAS <b className="font-medium text-ink">20</b>. Hujan hulu baru masuk setelah <b className="font-medium text-ink">jeda aliran hulu→hilir 3–6 jam</b>. Skor akhir = 60% puncak 48 jam + 40% kondisi kini; status Aman &lt; 30, Waspada 30–49, Siaga 50–69, Awas ≥ 70.</p>
+                <p className="mt-1 rounded-lg bg-raised px-2.5 py-2 text-[12.5px]"><b className="font-medium text-ink">Catatan jujur soal kedalaman:</b> satelit dan model tidak mengukur tinggi muka air dalam cm. Kedalaman presisi butuh sensor AWLR atau laporan lapangan; MitiGaze menampilkan sinyal pra-banjir dan skor risiko, bukan angka kedalaman.</p>
+                </section>
+              <section><h4 className="text-[13px] font-semibold text-ink">3. Kanal peringatan</h4>
+                <ul className="mt-1 list-disc space-y-1 pl-4">
+                  <li><b className="font-medium text-ink">Warga</b>: peringatan bertingkat di <a href="/alerts/" className="text-accent underline underline-offset-2">/alerts</a> dan profil lokasi di <a href="/saya/" className="text-accent underline underline-offset-2">/saya</a>.</li>
+                  <li><b className="font-medium text-ink">BNPB/BPBD</b>: Ruang operasi <a href="/official/" className="text-accent underline underline-offset-2">/official</a> serta umpan GeoJSON <span className="font-mono text-[12px]">/api/v3/export/geojson</span> untuk integrasi sistem resmi.</li>
+                </ul></section>
+            </div></details>
           <p className="mt-3 text-[11.5px] leading-relaxed text-subtle">Sumber: Open-Meteo Elevation & Soil Moisture, GloFAS (Copernicus EMS), OpenStreetMap Hydrography.{d.data_gaps.length ? " Data tertunda: " + d.data_gaps.join(", ") + "." : ""} Indikatif untuk kesiapsiagaan, bukan pengganti peringatan resmi BMKG/BNPB/BPBD.</p>
         </div>
       </div>

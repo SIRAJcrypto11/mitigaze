@@ -9,7 +9,8 @@ interface Status { last_run_at: string | null; next_run_at: string | null; alarm
 interface Living { heartbeat_at: string; sources: { key: string; label: string; state: string; last_sync: string | null }[]; latest_sentinel_scene: { id: string; acquired_at: string; platform: string | null } | null }
 interface Health { status: string; checks: { name: string; ok: boolean }[] }
 
-const VERSION = "v4.0";
+const VERSION = "v4.1";
+const V41_AT = process.env.NEXT_PUBLIC_V41_AT || "2026-12-12T14:30:00+07:00";
 const V40_AT = process.env.NEXT_PUBLIC_V40_AT || "2026-12-12T11:40:00+07:00";
 const V37_AT = process.env.NEXT_PUBLIC_V37_AT || "2026-12-12T11:05:00+07:00";
 const V36_AT = process.env.NEXT_PUBLIC_V36_AT || "2026-12-12T11:10:00+07:00";
@@ -23,7 +24,16 @@ type Tag = "AI Proaktif" | "Peta & Satelit" | "UX" | "Keamanan & Role" | "Data L
 const TAG_TONE: Record<Tag, string> = { "AI Proaktif": "text-accent", "Peta & Satelit": "text-info", UX: "text-ink", "Keamanan & Role": "text-alert-ink", "Data Live": "text-ok-ink" };
 interface Release { v: string; title: string; at: string; commit: string | null; tags: Tag[]; summary: string; changes: string[]; verified: string[] }
 const RELEASES: Release[] = [
-  { v: "v4.0", title: "MitiGaze Hydro-Fusion Engine: layer aliran sungai & bantaran, analisis hujan hulu + kejenuhan tanah, dan timeline pra-banjir 48 jam", at: V40_AT, commit: null, tags: ["AI Proaktif", "Peta & Satelit", "Data Live"],
+  { v: "v4.1", title: "Aliran sungai instan & tanpa putus (vector tile CDN) + transparansi cara hitung banjir", at: V41_AT, commit: null, tags: ["Peta & Satelit", "UX", "Data Live"],
+    summary: "Layer Aliran sungai & bantaran kini memakai vector tile OpenFreeMap (OSM) sebagai sumber utama yang selalu aktif, sehingga seluruh jalur sungai dari hulu ke laut langsung tampak saat peta dibuka atau digeser, tanpa menunggu Overpass dan tanpa potongan.",
+    changes: [
+      "Sungai, kanal, anak sungai, dan badan air (danau, waduk, muara) dirender dari tile CDN: garis tengah mulus, koridor bantaran, dan nama sungai berbahasa Indonesia sejak zoom 8, tanpa pemuatan per-geseran.",
+      "Panel bawah peta di HP kini selalu menampilkan nama lokasi atau objek nyata beserta skor dan tingkat risikonya, tidak lagi \"Objek terpilih\".",
+      "Bagian Cara menghitung & alat ukur di panel Hydro-Fusion dijelaskan lengkap: Sentinel-1 SAR, DEM, kelembapan tanah 0–28 cm, hujan lokal & hulu, debit GloFAS, laporan terverifikasi, rumus skor 0–100, jeda hulu 3–6 jam, catatan jujur soal kedalaman (butuh AWLR), dan kanal peringatan Warga serta BNPB/BPBD.",
+      "Endpoint /api/v4/rivers tetap tersedia untuk integrasi API, tidak lagi memblokir peta.",
+    ],
+    verified: ["Diverifikasi live di Bengkulu pada tampilan 360 px dan 1280 px: alur sungai tampil langsung dan menyambung dari hulu ke pantai, tanpa error konsol, pelanggaran CSP, maupun overflow."] },
+  { v: "v4.0", title: "MitiGaze Hydro-Fusion Engine: layer aliran sungai & bantaran, analisis hujan hulu + kejenuhan tanah, dan timeline pra-banjir 48 jam", at: V40_AT, commit: "5f15c03", tags: ["AI Proaktif", "Peta & Satelit", "Data Live"],
     summary: "MitiGaze kini merangkai elevasi, hujan di hulu, kelembapan tanah, dan debit sungai menjadi satu perhitungan risiko pra-banjir per 3 jam untuk 48 jam ke depan. Warga dan BPBD bisa melihat dari arah mana air kiriman datang, seberapa jenuh tanah, dan kapan jendela puncak risiko tiba, sebelum air naik.",
     changes: [
       "Layer peta Aliran sungai & bantaran (aktif otomatis saat zoom ≥ 11): garis tengah sungai dan koridor bantaran dari OpenStreetMap Hydrography, lengkap dengan nama sungai, terlihat di peta Terang, Satelit, dan Sentinel-2.",

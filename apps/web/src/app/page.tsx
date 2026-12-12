@@ -44,7 +44,6 @@ const BASEMAPS: { k: Basemap; label: string; note: string }[] = [
 export default function PetaPage() {
   const [basemap, setBasemap] = useState<Basemap>("terang");
   const [ov, setOv] = useState<Record<Overlay, boolean>>({ radar: true, sentinel: true, quakes: true, floods: true, reports: true, rivers: true });
-  const [rivers, setRivers] = useState<FC>(); const [riversMeta, setRiversMeta] = useState<{ state: "zoom" | "loading" | "ok" | "busy"; n: number; zoom: number }>({ state: "zoom", n: 0, zoom: 9 }); const riverKey = useRef("");
   const [pt, setPt] = useState<{ lat: number; lon: number }>(DEFAULT);
   const [view, setView] = useState<{ center: [number, number]; zoom: number; key: number }>({ center: [DEFAULT.lon, DEFAULT.lat], zoom: 9, key: 0 });
   const [info, setInfo] = useState<Point | null>(null); const [infoErr, setInfoErr] = useState<string | null>(null); const [infoLoading, setInfoLoading] = useState(true);
@@ -84,16 +83,6 @@ export default function PetaPage() {
     if (key === bboxRef.current) return; bboxRef.current = key;
     get<FC>("/api/v2/sentinel?bbox=" + key).then(setSentinel).catch(() => undefined);
   }, []);
-  const onSettle = useCallback((b: [number, number, number, number], zoom: number) => {
-    if (zoom < 11) { setRiversMeta((m) => ({ ...m, state: m.n ? m.state : "zoom", zoom })); return; }
-    // snap to a 0.05° grid (max 0.35° span, centred on the view) so nearby viewports share the 12 h edge cache
-    const cy = (b[1] + b[3]) / 2, cx = (b[0] + b[2]) / 2, hy = Math.min((b[3] - b[1]) / 2, 0.17), hx = Math.min((b[2] - b[0]) / 2, 0.17);
-    const fl = (x: number) => (Math.floor(x / 0.05) * 0.05).toFixed(2), ce = (x: number) => (Math.ceil(x / 0.05) * 0.05).toFixed(2);
-    const key = [fl(cy - hy), fl(cx - hx), ce(cy + hy), ce(cx + hx)].join(",");
-    if (key === riverKey.current) return; riverKey.current = key; setRiversMeta((m) => ({ ...m, state: m.n ? m.state : "loading", zoom }));
-    get<FC & { source?: string }>("/api/v4/rivers?bbox=" + key).then((d) => { if (riverKey.current !== key) return; const busy = d.source === "overpass_busy"; if (!busy) setRivers(d); setRiversMeta({ state: busy ? "busy" : "ok", n: busy ? 0 : d.features.length, zoom }); if (busy) riverKey.current = ""; })
-      .catch(() => { setRiversMeta((m) => ({ ...m, state: "busy" })); riverKey.current = ""; });
-  }, []);
   const onPick = useCallback((lon: number, lat: number) => { setPt({ lat, lon }); setSel(null); setMinimized(false); }, []);
   const onFeature = useCallback((f: Picked | null) => { setSel(f); if (f) { setExpanded(false); setMinimized(false); setLayersOpen(false); } }, []);
 
@@ -116,13 +105,13 @@ export default function PetaPage() {
     { k: "quakes", label: "Gempa BMKG", note: counts.quakes + " kejadian terbaru" },
     { k: "floods", label: "Genangan PetaBencana", note: counts.floods ? counts.floods + " area aktif" : "0 area aktif saat ini" },
     { k: "reports", label: "Laporan warga", note: counts.reports + " laporan 7 hari" },
-    { k: "rivers", label: "Aliran sungai & bantaran", note: riversMeta.zoom < 11 && riversMeta.state === "zoom" ? "Perbesar peta (zoom ≥ 11) · OpenStreetMap" : riversMeta.state === "loading" ? "Memuat alur sungai OpenStreetMap…" : riversMeta.state === "busy" ? "Overpass sibuk · cadangan OpenFreeMap (OSM)" : riversMeta.n + " alur sungai · OSM Hydrography" },
+    { k: "rivers", label: "Aliran sungai & bantaran", note: "OpenFreeMap · OSM Hydrography · tile CDN, selalu aktif" },
   ];
 
   const lvl: Lvl = info?.risk.level ?? "normal";
   return (
     <div className="fixed inset-0 overflow-hidden lg:left-56">
-      <LiveMap basemap={basemap} overlays={ov} radarPath={radar?.path ?? null} radarHost={radar?.host ?? ""} quakes={quakeFC} sentinel={sentinel} floods={floods} reports={reportsFC} rivers={rivers} riversFallback={riversMeta.state === "busy"} onSettle={onSettle}
+      <LiveMap basemap={basemap} overlays={ov} radarPath={radar?.path ?? null} radarHost={radar?.host ?? ""} quakes={quakeFC} sentinel={sentinel} floods={floods} reports={reportsFC}
         point={point} center={view.center} zoom={view.zoom} flyKey={view.key} onPick={onPick} onFeature={onFeature} onBounds={onBounds} />
 
       {/* top bar */}
@@ -168,7 +157,7 @@ export default function PetaPage() {
       {minimized && !layersOpen && (
         <button onClick={() => setMinimized(false)} data-testid="sheet-pill" aria-label="Buka panel kondisi titik" className="float appear absolute inset-x-3 bottom-[calc(var(--nav-h)+var(--safe-b)+8px)] z-20 flex h-[54px] items-center gap-3 rounded-xl bg-surface px-4 text-left lg:hidden">
           <span aria-hidden className={"size-2.5 shrink-0 rounded-full " + DOT[lvl]} />
-          <span className="min-w-0 flex-1 truncate text-[14px]"><span className="font-semibold">{sel ? "Objek terpilih" : info?.location.name || "Titik terpilih"}</span>{info && !sel && <span className="text-muted"> · <span className="font-mono tabular-nums text-ink">{Math.round(info.risk.score)}</span> {info.risk.label}</span>}</span>
+          <span className="min-w-0 flex-1 truncate text-[14px]"><span className="font-semibold" data-testid="pill-title">{sel ? selLabel(sel).title : info?.location.name || "Titik peta · " + pt.lat.toFixed(2) + ", " + pt.lon.toFixed(2)}</span>{sel ? <span className="text-muted"> · {selLabel(sel).kind}</span> : info && <span className="text-muted"> · <span className="font-mono tabular-nums text-ink" data-testid="pill-score">{Math.round(info.risk.score)}</span> {info.risk.label}</span>}</span>
           <ChevronUp className="size-5 shrink-0 text-muted" strokeWidth={SW} />
         </button>
       )}
@@ -290,6 +279,15 @@ function needsFor(type: string, depth: number | null, mag?: number): { need: str
   if (type === "longsor" || type === "jalan_putus") return { need: "Alat berat pembersih material, rambu penutupan jalan", follow: "Jangan melintas di bawah tebing, ikuti jalur alternatif dari petugas." };
   return { need: "Penilaian lapangan", follow: "Ikuti arahan BPBD setempat." };
 }
+function selLabel(sel: Picked): { title: string; kind: string } {
+  const p = sel.props as Record<string, string | number | null>; const cap = (x: string) => x.toLowerCase().replace(/\b\w/g, (m) => m.toUpperCase());
+  if (sel.layer === "sentinel") return { title: String(p.platform || "Sentinel").toUpperCase() + " · " + (p.datetime ? wib(String(p.datetime), true) : "scene"), kind: p.mission === "S1" ? "Sentinel-1 SAR" : "Sentinel-2" };
+  if (sel.layer === "quakes") return { title: "M" + Number(p.magnitude).toFixed(1) + " " + String(p.location || "Gempa"), kind: "Gempa BMKG" };
+  if (sel.layer === "floods") return { title: [p.name, p.parent].filter(Boolean).join(", ") || "Genangan banjir", kind: "Genangan" };
+  if (sel.layer === "reports") { const ty = String(p.disaster_type || p.type || "lainnya"); return { title: (HZ_ID[ty] || cap(ty)) + (p.city ? " · " + cap(String(p.city)) : " · " + sel.lngLat[1].toFixed(2) + ", " + sel.lngLat[0].toFixed(2)), kind: "Laporan" }; }
+  return { title: "Titik peta · " + sel.lngLat[1].toFixed(2) + ", " + sel.lngLat[0].toFixed(2), kind: "Objek peta" };
+}
+
 function FeatureDetail({ sel, onClose, onInspect }: { sel: Picked; onClose: () => void; onInspect: (lat: number, lon: number) => void }) {
   const p = sel.props as Record<string, string | number | null>;
   let title = "", rows: [string, string][] = [], img: string | null = null, link: string | null = null, kind = "";
