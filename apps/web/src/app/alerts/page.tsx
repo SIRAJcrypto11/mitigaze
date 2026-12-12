@@ -5,7 +5,11 @@ import { api, ApiError, fmtWib, type Alert, type Kelurahan } from "@/lib/api";
 import { useApp } from "@/lib/store";
 import { Button, ConfirmDialog, EmptyState, ErrorState, Field, ListSkeleton, Notice, SectionTitle, StatusDot, SW, Toggle, inputCls } from "@/components/ui";
 import { LoginGate } from "@/components/LoginGate";
-import { AIInsightCard, type AiBrief } from "@/components/living";
+import { API_ORIGIN } from "@/lib/api";
+import Link from "next/link";
+
+type Live = { location: { name: string; detail: string }; risk: { score: number; level: "normal" | "waspada" | "siaga" | "bahaya"; label: string; computed_at: string }; ai: { headline: string; actions: string[]; mode: string } };
+type Qk = { id: string; magnitude: number; location: string; occurred_at: string; depth_km: number; felt: string | null; tsunami: string | null };
 
 const FILTERS = [["semua", "Semua"], ["bahaya", "Bahaya"], ["siaga", "Siaga"], ["waspada", "Waspada"]] as const;
 const CH_ICON = { push: Smartphone, whatsapp: MessageCircle, email: Mail };
@@ -15,10 +19,12 @@ export default function AlertsPage() {
   const [items, setItems] = useState<Alert[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
-  const [brief, setBrief] = useState<AiBrief | null>(null);
+  const [live, setLive] = useState<Live | null>(null);
+  const [qk, setQk] = useState<Qk[] | null>(null);
   useEffect(() => {
-    (localStorage.getItem("mg:token") ? api<{ subscribed?: boolean; kelurahan_code?: string }>("/api/v1/alerts/subscribe").catch(() => null) : Promise.resolve(null))
-      .then((r) => api<AiBrief>("/api/v1/ai/brief/" + ((r && r.data.kelurahan_code) || "31.75.03.1001"))).then((r) => setBrief(r.data)).catch(() => undefined);
+    let pt = { lat: -6.225, lon: 106.87 }; try { const s = JSON.parse(localStorage.getItem("mg:pt") || "null"); if (s?.lat) pt = s; } catch {}
+    fetch(API_ORIGIN + "/api/v2/point?lat=" + pt.lat.toFixed(4) + "&lon=" + pt.lon.toFixed(4)).then((r) => r.json()).then(setLive).catch(() => undefined);
+    fetch(API_ORIGIN + "/api/v2/quakes").then((r) => r.json()).then((d) => setQk(d.items.filter((x: Qk) => x.felt || x.magnitude >= 5).slice(0, 8))).catch(() => setQk([]));
   }, []);
   const load = useCallback(async () => {
     setErr(null);
@@ -33,7 +39,20 @@ export default function AlertsPage() {
       <section>
         <h1 className="text-2xl font-semibold">Peringatan</h1>
         <p className="mt-1 text-sm text-muted">Dalam geofence Anda · urut keparahan.</p>
-        {brief && <div className="mt-4"><p className="mb-1.5 text-sm font-medium">Langkah pencegahan · {brief.kelurahan}</p><AIInsightCard ai={brief} testId="ai-brief-alerts" /></div>}
+        {live && (
+          <div className="mt-4 rounded-xl border border-line bg-surface p-4" data-testid="live-status">
+            <div className="flex items-baseline justify-between gap-3"><p className="text-sm font-medium">{live.location.name} <span className="font-normal text-muted">· {live.location.detail}</span></p><span className="font-mono text-sm tabular-nums">{Math.round(live.risk.score)}/100</span></div>
+            <div className="mt-1"><StatusDot level={live.risk.level} /></div>
+            <p className="mt-2 text-sm">{live.ai.headline}</p>
+            <ul className="mt-2 space-y-1 text-sm text-muted">{live.ai.actions.map((a) => <li key={a}>{a}</li>)}</ul>
+            <p className="mt-2 text-[12px] text-subtle">Data live, dihitung {fmtWib(live.risk.computed_at)} · {live.ai.mode} · <Link href="/" className="underline underline-offset-4">rincian di peta</Link></p>
+          </div>
+        )}
+        <h2 className="mt-6 text-sm font-semibold">Gempa signifikan BMKG (M5+ atau dirasakan)</h2>
+        {qk === null ? <ListSkeleton rows={2} /> : qk.length === 0 ? <p className="mt-2 text-sm text-muted">Tidak ada gempa signifikan di daftar BMKG terbaru.</p> : (
+          <ul className="mt-1 divide-y divide-line" data-testid="quake-alerts">{qk.map((x) => <li key={x.id} className="py-3"><p className="text-sm"><span className="font-mono font-medium">M{x.magnitude.toFixed(1)}</span> · {x.location}</p><p className="text-[12px] text-muted">{fmtWib(x.occurred_at)} · kedalaman {x.depth_km} km{x.felt ? " · dirasakan " + x.felt : ""}{x.tsunami ? " · " + x.tsunami : ""}</p></li>)}</ul>
+        )}
+        <h2 className="mt-6 text-sm font-semibold">Peringatan banjir di geofence Anda</h2>
         <div className="mt-4 flex gap-1.5 overflow-x-auto" role="tablist">
           {FILTERS.map(([k, l]) => (
             <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)} className={"motion h-9 shrink-0 rounded-md border px-3 text-sm " + (filter === k ? "border-ink/40 bg-raised font-medium" : "border-line text-muted")}>{l}</button>

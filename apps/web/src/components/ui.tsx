@@ -144,7 +144,7 @@ export function ConfirmDialog({ open, title, body, confirmLabel, onConfirm, onCl
 export function SectionTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
     <div className="flex items-end justify-between gap-4 border-b border-line pb-2">
-      <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">{children}</h2>
+      <h2 className="text-sm font-semibold text-ink">{children}</h2>
       {aside}
     </div>
   );
