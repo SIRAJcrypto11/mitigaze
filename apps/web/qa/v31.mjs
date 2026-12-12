@@ -35,6 +35,7 @@ for (const [w, h, tag] of [[360, 800, "mobile"], [1280, 800, "desktop"]]) {
   const pipe = await p.locator("[data-testid=proactive-pipeline]").innerText();
   ok(tag + " /alerts: 4-stage pipeline", ["Deteksi", "Telusuri", "Validasi", "Notifikasi"].every((s) => new RegExp(s, "i").test(pipe)), pipe.replace(/\n/g, " ").slice(0, 120));
   ok(tag + " /alerts: advisories", (await p.locator("[data-testid=proactive-advisory]").count()) > 0);
+  ok(tag + " /alerts: structural mitigation in advisories", (await p.locator("[data-testid=proactive-structural]").count()) > 0, (await p.locator("[data-testid=proactive-structural]").first().innerText().catch(() => "")).replace(/\n/g, " ").slice(0, 160));
   await p.locator("[data-testid=proactive-advisory]").first().getByRole("button", { name: /Sumber & bukti/ }).click();
   const ev = await p.locator("[data-testid=proactive-evidence]").first().innerText(); ok(tag + " /alerts: evidence with sources + WIB", /WIB/.test(ev) && /(GloFAS|Open-Meteo|BMKG|PetaBencana|Copernicus)/.test(ev), ev.replace(/\s+/g, " ").slice(0, 140));
   ok(tag + " /alerts: notification opt-in button", await p.locator("[data-testid=notify-enable]").isVisible());
@@ -53,6 +54,24 @@ for (const [w, h, tag] of [[360, 800, "mobile"], [1280, 800, "desktop"]]) {
   ok(tag + " 0 console/network errors", errs.length === 0, errs.slice(0, 3).join(" || "));
   await c.close();
 }
+// map: mitigation block + minimized sheet leaves >75% map visible
+{ const { c, p, errs } = await ctxFor(360, 800);
+  await p.goto(BASE + "/", { waitUntil: "domcontentloaded" }); await p.waitForSelector("[data-testid=risk-hud] [data-testid=risk-score]", { timeout: 40000 });
+  await p.waitForSelector("[data-testid=mitigation]", { state: "attached", timeout: 20000 }).catch(() => {});
+  const mt = await p.locator("[data-testid=mitigation]").innerText().catch(() => "");
+  ok("map sheet: Mitigasi & infrastruktur with DEM + recommendations", /Elevasi DEM/i.test(mt) && /\d+ m/.test(mt), mt.replace(/\s+/g, " ").slice(0, 220));
+  await p.locator("[data-testid=panel] button[aria-label='Buka detail']").click(); await p.waitForTimeout(500);
+  await p.locator("[data-testid=mitigation]").scrollIntoViewIfNeeded(); await p.waitForTimeout(300);
+  await p.screenshot({ path: OUT + "v31-mobile-mitigation.png" });
+  await p.locator("[data-testid=sheet-minimize]").click(); await p.waitForSelector("[data-testid=sheet-pill]"); await p.waitForTimeout(500);
+  const cov = await p.evaluate(() => { const h = window.innerHeight; const r = (s) => { const e = document.querySelector(s); if (!e) return 0; const b = e.getBoundingClientRect(); return getComputedStyle(e).display === "none" || b.height === 0 ? 0 : b.height; };
+    const nav = r("nav[aria-label='Navigasi utama'].fixed") || 64; const pill = r("[data-testid=sheet-pill]"); const si = document.querySelector("input[aria-label='Cari lokasi']"); const top = si ? si.getBoundingClientRect().bottom : 56; const panel = document.querySelector("[data-testid=panel]"); const panelVisible = panel && panel.getBoundingClientRect().height > 0 && getComputedStyle(panel).display !== "none";
+    return { h, nav, pill, top, panelVisible, mapFrac: (h - nav - pill - top) / h }; });
+  ok("minimized sheet: >75% map visible", !cov.panelVisible && cov.mapFrac > 0.75, JSON.stringify(cov));
+  ok("minimized pill shows location · score", /\d/.test(await p.locator("[data-testid=sheet-pill]").innerText()), (await p.locator("[data-testid=sheet-pill]").innerText()).replace(/\n/g, " "));
+  await p.screenshot({ path: OUT + "v31-mobile-map-minimized.png" });
+  await p.click("[data-testid=sheet-pill]"); await p.waitForTimeout(400); ok("pill re-opens sheet", await p.locator("[data-testid=risk-hud]").isVisible());
+  ok("map 0 errors", errs.length === 0, errs.slice(0, 3).join(" || ")); await c.close(); }
 // unread dot: fresh context with seen marker in the past
 { const { c, p } = await ctxFor(360, 800); await p.goto(BASE + "/lapor/"); await p.evaluate(() => { localStorage.setItem("mg:pa:seen", "2000-01-01T00:00:00Z"); });
   await p.reload({ waitUntil: "networkidle" }); await p.waitForSelector("[data-testid=unread-dot-m]", { timeout: 20000 }).catch(() => {});

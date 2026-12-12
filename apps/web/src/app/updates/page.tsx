@@ -15,7 +15,7 @@ type Tag = "AI Proaktif" | "Peta & Satelit" | "UX" | "Keamanan & Role" | "Data L
 const TAG_TONE: Record<Tag, string> = { "AI Proaktif": "text-accent", "Peta & Satelit": "text-info", UX: "text-ink", "Keamanan & Role": "text-alert-ink", "Data Live": "text-ok-ink" };
 interface Release { v: string; title: string; at: string; commit: string | null; tags: Tag[]; summary: string; changes: string[]; verified: string[] }
 const RELEASES: Release[] = [
-  { v: "v3.1", title: "Mesin AI proaktif kontinu", at: V31_AT, commit: null, tags: ["AI Proaktif", "Data Live", "UX"],
+  { v: "v3.1", title: "Mesin AI proaktif kontinu", at: V31_AT, commit: null, tags: ["AI Proaktif", "Data Live", "Peta & Satelit", "UX"],
     summary: "AI tidak lagi menunggu ditanya. Mesin berjalan sendiri tiap 15 menit, mendeteksi sinyal dini dari semua sumber live, menelusuri lintasan satelit, memvalidasi silang, lalu memberi tahu pengguna.",
     changes: [
       "Pipeline 4 tahap Deteksi → Telusuri → Validasi → Notifikasi, dijadwalkan oleh Durable Object alarm tiap 15 menit (tanpa cron, tetap gratis).",
@@ -24,6 +24,9 @@ const RELEASES: Release[] = [
       "Validasi: skor keyakinan 0–100 dari bobot sumber independen, tingkat Terkonfirmasi multi-sumber / Indikasi dini / Pantauan preventif, setiap bukti dengan nilai, waktu, dan tautan sumber.",
       "Notifikasi: deduplikasi per area dan jenis bencana, notifikasi hanya untuk deteksi baru atau eskalasi. Notifikasi browser/PWA satu ketuk, tombol uji, dan banner di aplikasi.",
       "Ruang operasi: log pemindaian dan tombol Jalankan Pemindaian AI Sekarang untuk Petugas, Admin, dan Owner.",
+      "Profil mitigasi & infrastruktur per titik dan per peringatan: elevasi DEM, pola lonjakan debit GloFAS 365 hari, hujan 7 hari, jendela pra-kejadian, dan rekomendasi struktural (normalisasi sungai, drainase/siring, kolam retensi, stabilisasi lereng, audit jalur evakuasi) dengan bukti angka.",
+      "Bottom sheet peta 3 tahap: Minimal (bilah 54 px), Ringkas, Penuh. Satu ketuk atau geser ke bawah untuk peta hampir layar penuh.",
+      "Detail kejadian saat marker diketuk: jenis, lokasi, kedalaman/dampak, keterangan lapangan, kebutuhan bantuan & tindak lanjut, sumber dan waktu WIB, serta tombol profil risiko & mitigasi titik.",
       "Halaman Pembaruan ini, dan status kesehatan kini menampilkan scene Sentinel terbaru.",
     ],
     verified: ["Pemindaian bootstrap pertama di produksi: 35 area dipindai, 27 anomali, 8 peringatan dini tervalidasi dengan sumber.", "Alarm 15 menit aktif. Jadwal berikutnya terlihat langsung di banner atas."] },

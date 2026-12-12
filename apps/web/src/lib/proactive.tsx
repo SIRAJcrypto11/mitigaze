@@ -9,7 +9,8 @@ export const SEV_DOT: Record<Sev, string> = { pantau: "bg-subtle", waspada: "bg-
 export const SEV_TXT: Record<Sev, string> = { pantau: "text-muted", waspada: "text-warn-ink", siaga: "text-alert-ink", bahaya: "text-danger" };
 export const SEV_RULE: Record<Sev, string> = { pantau: "border-line", waspada: "border-warn", siaga: "border-alert", bahaya: "border-danger" };
 export interface Evidence { source: string; group: string; metric: string; value: string; observed_at: string | null; url?: string | null; triggered: boolean }
-export interface Advisory { id: string; run_id: string; region_name: string; province: string | null; lat: number; lon: number; severity: Sev; severity_label: string; status: string; corroboration: string; headline: string; preventive_action: string; confidence_score: number; created_at: string; updated_at: string; notified_at: string | null; evidence_sources: Evidence[] }
+export interface StructRec { key: string; title: string; action: string; evidence: string; priority: string }
+export interface Advisory { stage_summary?: { telusuri?: { mitigation?: { elevation_m: number | null; pre_event_window: string; structural_recommendations: StructRec[] } | null } | null } | null; id: string; run_id: string; region_name: string; province: string | null; lat: number; lon: number; severity: Sev; severity_label: string; status: string; corroboration: string; headline: string; preventive_action: string; confidence_score: number; created_at: string; updated_at: string; notified_at: string | null; evidence_sources: Evidence[] }
 export interface Stage { stage: string; label: string; count: number; ms?: number; detail: string; sources?: string[] }
 export interface Run { id: string; started_at: string; finished_at: string; trigger_type: string; regions_scanned: number; anomalies_detected: number; validated_count: number; notifications_emitted: number; next_run_at: string | null; engine_mode: string; status: string; pipeline_trace: Stage[] }
 export interface Engine { schedule: string; scheduler: string; alarm_active: boolean; last_run_at: string | null; last_status: string | null; next_run_at: string | null; engine_mode: string; total_advisories: number; sources: string[] }
@@ -120,6 +121,10 @@ function AdvRow({ a, onShow }: { a: Advisory; onShow?: (a: Advisory) => void }) 
         <div className="shrink-0 text-right"><SevTag s={a.severity} /><p className="font-mono text-[12px] tabular-nums text-subtle">{a.confidence_score}/100</p></div>
       </div>
       <p className="mt-1.5 text-[13px] text-muted">{a.preventive_action}</p>
+      {(a.stage_summary?.telusuri?.mitigation?.structural_recommendations?.length ?? 0) > 0 && (
+        <div className="mt-2 text-[12px]" data-testid="proactive-structural"><p className="font-mono text-[10px] uppercase tracking-[0.08em] text-subtle">Mitigasi struktural · DEM {a.stage_summary!.telusuri!.mitigation!.elevation_m ?? "—"} m</p>
+          <ul className="mt-0.5 space-y-0.5">{a.stage_summary!.telusuri!.mitigation!.structural_recommendations.slice(0, 3).map((r) => <li key={r.key}><span className="font-medium text-ink">{r.title}</span> <span className="text-subtle">— {r.evidence}</span></li>)}</ul></div>
+      )}
       <div className="mt-1 flex flex-wrap items-center gap-x-3 text-[12px] text-subtle"><span>{a.corroboration}</span><span className="font-mono">terdeteksi {wib(a.created_at, false)} · diperbarui {wib(a.updated_at, false)}</span></div>
       <div className="mt-1 flex flex-wrap gap-x-4">
         <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="inline-flex h-11 items-center gap-1 text-[13px] font-medium text-ink">Sumber & bukti data · {a.evidence_sources.length}<ChevronDown className={"size-4 transition-transform " + (open ? "rotate-180" : "")} /></button>

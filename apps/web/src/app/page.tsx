@@ -2,7 +2,7 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Search, Layers, LocateFixed, X, ChevronUp, ExternalLink, Megaphone, Loader2 } from "lucide-react";
+import { Search, Layers, LocateFixed, X, ChevronUp, ChevronDown, ExternalLink, Megaphone, Loader2, Activity } from "lucide-react";
 import type { Basemap, Overlay, FC, Picked } from "@/components/LiveMap";
 import { API_ORIGIN } from "@/lib/api";
 import { BrandMark } from "@/components/BrandMark";
@@ -20,7 +20,9 @@ interface Point {
   quakes_nearby: Quake[]; reports_nearby: { petabencana_24h: number; warga_24h: number };
   risk: { score: number; level: Lvl; label: string; factors: Factor[]; computed_at: string; method: string };
   ai: { mode: string; headline: string; actions: string[] }; sources_down: string[]; timings_ms: number;
+  mitigation_profile?: Mitigation | null;
 }
+interface Mitigation { elevation_m: number | null; elevation_source: string; hydro_pattern: null | { summary: string; high_flow_days_year: number; peak7_percentile: number; fetched_at: string }; rain_pattern: null | { next7d_mm: number; past3d_mm: number; fetched_at: string }; pre_event_window: string; structural_recommendations: { key: string; title: string; action: string; evidence: string; priority: string }[]; computed_at: string; method: string }
 interface Quake { id: string; magnitude: number; depth_km: number; lat: number; lon: number; location: string; felt: string | null; tsunami: string | null; occurred_at: string; shakemap_url: string | null; distance_km?: number }
 
 const get = async <T,>(path: string): Promise<T> => { const r = await fetch(API_ORIGIN + path); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
@@ -46,7 +48,7 @@ export default function PetaPage() {
   const [sentinel, setSentinel] = useState<FC>(); const [radar, setRadar] = useState<{ host: string; path: string; time: number } | null>(null);
   const [sel, setSel] = useState<Picked | null>(null);
   const [q, setQ] = useState(""); const [hits, setHits] = useState<{ name: string; detail: string; lat: number; lon: number; source: string }[]>([]);
-  const [layersOpen, setLayersOpen] = useState(false); const [tab, setTab] = useState<Tab>("ringkas"); const [expanded, setExpanded] = useState(false); const [locating, setLocating] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(false); const [tab, setTab] = useState<Tab>("ringkas"); const [expanded, setExpanded] = useState(false); const [minimized, setMinimized] = useState(false); const touchY = useRef<number | null>(null); const [locating, setLocating] = useState(false);
   const bboxRef = useRef<string>("");
 
   useEffect(() => { try { const s = JSON.parse(localStorage.getItem("mg:pt") || "null"); if (s?.lat) { setPt(s); setView({ center: [s.lon, s.lat], zoom: 9, key: 0 }); } const b = localStorage.getItem("mg:basemap") as Basemap | null; if (b) setBasemap(b); } catch {} }, []);
@@ -74,8 +76,8 @@ export default function PetaPage() {
     if (key === bboxRef.current) return; bboxRef.current = key;
     get<FC>("/api/v2/sentinel?bbox=" + key).then(setSentinel).catch(() => undefined);
   }, []);
-  const onPick = useCallback((lon: number, lat: number) => { setPt({ lat, lon }); setSel(null); }, []);
-  const onFeature = useCallback((f: Picked | null) => { setSel(f); if (f) { setExpanded(false); setLayersOpen(false); } }, []);
+  const onPick = useCallback((lon: number, lat: number) => { setPt({ lat, lon }); setSel(null); setMinimized(false); }, []);
+  const onFeature = useCallback((f: Picked | null) => { setSel(f); if (f) { setExpanded(false); setMinimized(false); setLayersOpen(false); } }, []);
 
   useEffect(() => {
     if (q.trim().length < 2) { setHits([]); return; }
@@ -143,13 +145,26 @@ export default function PetaPage() {
         </div>
       )}
 
+      {minimized && !layersOpen && (
+        <button onClick={() => setMinimized(false)} data-testid="sheet-pill" aria-label="Buka panel kondisi titik" className="float appear absolute inset-x-3 bottom-[calc(var(--nav-h)+var(--safe-b)+8px)] z-20 flex h-[54px] items-center gap-3 rounded-xl bg-surface px-4 text-left lg:hidden">
+          <span aria-hidden className={"size-2.5 shrink-0 rounded-full " + DOT[lvl]} />
+          <span className="min-w-0 flex-1 truncate text-[14px]"><span className="font-semibold">{sel ? "Objek terpilih" : info?.location.name || "Titik terpilih"}</span>{info && !sel && <span className="text-muted"> · <span className="font-mono tabular-nums text-ink">{Math.round(info.risk.score)}</span> {info.risk.label}</span>}</span>
+          <ChevronUp className="size-5 shrink-0 text-muted" strokeWidth={SW} />
+        </button>
+      )}
       {/* single exclusive surface: point sheet OR feature inspector OR (mobile) layer drawer; map stays visible */}
-      <section aria-label={sel ? "Detail objek peta" : "Kondisi live titik terpilih"} data-testid="panel" data-state={expanded ? "expanded" : "peek"}
+      <section aria-label={sel ? "Detail objek peta" : "Kondisi live titik terpilih"} data-testid="panel" data-state={minimized ? "min" : expanded ? "expanded" : "peek"}
         style={{ ["--peek" as string]: sel ? "320px" : "304px" }}
-        className={"sheet float absolute inset-x-0 bottom-[calc(var(--nav-h)+var(--safe-b))] z-20 flex h-[min(72dvh,620px)] flex-col rounded-t-2xl bg-surface lg:inset-y-3 lg:bottom-3 lg:left-auto lg:right-3 lg:h-auto lg:w-[384px] lg:rounded-2xl " + (expanded ? "sheet-open " : "") + (layersOpen ? "max-lg:hidden" : "")}>
-        <button onClick={() => setExpanded((x) => !x)} aria-label={expanded ? "Ciutkan panel" : "Buka detail"} className="flex h-7 shrink-0 touch-none items-center justify-center lg:hidden"><span className="h-1 w-10 rounded-full bg-line" /></button>
+        className={"sheet float absolute inset-x-0 bottom-[calc(var(--nav-h)+var(--safe-b))] z-20 flex h-[min(72dvh,620px)] flex-col rounded-t-2xl bg-surface lg:inset-y-3 lg:bottom-3 lg:left-auto lg:right-3 lg:h-auto lg:w-[384px] lg:rounded-2xl " + (expanded ? "sheet-open " : "") + (layersOpen || minimized ? "max-lg:hidden" : "")}
+        onTouchStart={(e) => { touchY.current = e.touches[0].clientY; }}
+        onTouchEnd={(e) => { const y0 = touchY.current; touchY.current = null; if (y0 == null) return; const dy = e.changedTouches[0].clientY - y0; const tgt = e.target as HTMLElement; if (tgt.closest(".sheet-scroll")) return;
+          if (dy > 48) { if (expanded) setExpanded(false); else setMinimized(true); } else if (dy < -48) setExpanded(true); }}>
+        <div className="relative flex h-7 shrink-0 items-center justify-center lg:hidden">
+          <button onClick={() => setExpanded((x) => !x)} aria-label={expanded ? "Ciutkan panel" : "Buka detail"} className="flex h-7 w-24 touch-none items-center justify-center"><span className="h-1 w-10 rounded-full bg-line" /></button>
+          <button onClick={() => { setExpanded(false); setMinimized(true); }} data-testid="sheet-minimize" aria-label="Minimalkan panel" className="absolute right-1 top-0 flex h-11 items-center gap-1 px-2 text-[12px] font-medium text-muted"><ChevronDown className="size-4" strokeWidth={SW} />Minimal</button>
+        </div>
         {sel ? (
-          <div className="sheet-scroll min-h-0 flex-1 px-4 pb-4 lg:pt-4"><FeatureDetail sel={sel} onClose={() => setSel(null)} /></div>
+          <div className="sheet-scroll min-h-0 flex-1 px-4 pb-4 lg:pt-4"><FeatureDetail sel={sel} onClose={() => setSel(null)} onInspect={(lat, lon) => { go(lat, lon, 13); setTab("ringkas"); }} /></div>
         ) : (
           <>
             <div className="shrink-0 px-4 lg:pt-4"><Header info={info} loading={infoLoading} err={infoErr} lvl={lvl} onRetry={() => loadPoint(pt)} expanded={expanded} onExpand={() => setExpanded(true)} />
@@ -226,6 +241,7 @@ function Details({ info, tab, quakes, quakeAt, onQuake }: { info: Point; tab: Ta
       {tab === "ringkas" && <section>
         <H t="Langkah yang disarankan" s={info.ai.mode} />
         <ul className="mt-2 space-y-1.5">{info.ai.actions.map((a) => <li key={a} className="flex gap-2"><span className="mt-2 size-1 shrink-0 rounded-full bg-ink" />{a}</li>)}</ul>
+        {info.mitigation_profile && <MitigationBlock m={info.mitigation_profile} />}
         <p className="mt-3 text-[12px] text-muted">Sumber: {info.risk.factors.length} faktor live · skor dihitung {wib(info.risk.computed_at)}. Buka tab Cuaca & skor untuk rincian.</p>
       </section>}
       {tab === "gempa" && <section>
@@ -241,23 +257,64 @@ function Details({ info, tab, quakes, quakeAt, onQuake }: { info: Point; tab: Ta
 }
 function H({ t, s }: { t: string; s?: string }) { return <div className="flex items-baseline justify-between gap-2"><h2 className="text-[13px] font-semibold">{t}</h2>{s && <span className="shrink-0 text-[11px] text-subtle">{s}</span>}</div>; }
 
-function FeatureDetail({ sel, onClose }: { sel: Picked; onClose: () => void }) {
+const HZ_ID: Record<string, string> = { flood: "Banjir", earthquake: "Gempa", wind: "Angin kencang", haze: "Kabut asap", volcano: "Gunung api", fire: "Kebakaran", banjir: "Banjir", genangan: "Genangan", longsor: "Longsor", gempa: "Gempa", pohon_tumbang: "Pohon tumbang", jalan_putus: "Jalan putus", lainnya: "Lainnya" };
+function needsFor(type: string, depth: number | null, mag?: number): { need: string; follow: string } {
+  if (type === "earthquake" || type === "gempa") return mag && mag >= 6 ? { need: "Pemeriksaan bangunan, tenda darurat, layanan kesehatan", follow: "Pantau rilis BMKG & BPBD, waspadai gempa susulan, jauhi bangunan retak." } : { need: "Pemeriksaan kerusakan ringan", follow: "Waspadai gempa susulan; laporkan kerusakan ke BPBD setempat." };
+  if (type === "flood" || type === "banjir" || type === "genangan") {
+    if (depth != null && depth >= 70) return { need: "Evakuasi (perahu karet), posko pengungsian, makanan siap saji, air bersih", follow: "Hubungi BPBD/112, matikan listrik rumah, ungsikan lansia & anak lebih dulu." };
+    if (depth != null && depth >= 30) return { need: "Pompa air, logistik air bersih, pengamanan listrik", follow: "Pindahkan barang ke tempat tinggi, hindari berkendara melewati genangan." };
+    return { need: "Pembersihan saluran, pemantauan genangan", follow: "Pantau kenaikan air dan laporkan bila bertambah dalam." };
+  }
+  if (type === "wind" || type === "pohon_tumbang") return { need: "Pemotongan pohon tumbang, perbaikan atap & jaringan listrik", follow: "Jauhi pohon besar & tiang listrik, laporkan ke PLN/BPBD." };
+  if (type === "longsor" || type === "jalan_putus") return { need: "Alat berat pembersih material, rambu penutupan jalan", follow: "Jangan melintas di bawah tebing, ikuti jalur alternatif dari petugas." };
+  return { need: "Penilaian lapangan", follow: "Ikuti arahan BPBD setempat." };
+}
+function FeatureDetail({ sel, onClose, onInspect }: { sel: Picked; onClose: () => void; onInspect: (lat: number, lon: number) => void }) {
   const p = sel.props as Record<string, string | number | null>;
   let title = "", rows: [string, string][] = [], img: string | null = null, link: string | null = null, kind = "";
+  let nf: { need: string; follow: string } | null = null;
   if (sel.layer === "sentinel") { kind = p.mission === "S1" ? "Sentinel-1 SAR" : "Sentinel-2 optik"; title = String(p.platform || "").toUpperCase(); img = (p.thumbnail as string) || null; link = p.browser as string;
     rows = [["Akuisisi", wib(String(p.datetime), true)], ["Orbit", (p.orbit_state || "—") + (p.relative_orbit != null ? " · rel " + p.relative_orbit : "")], p.mission === "S1" ? ["Polarisasi", (p.instrument_mode || "") + " " + (p.polarizations || "—")] : ["Tutupan awan", p.cloud_cover != null ? Number(p.cloud_cover).toFixed(0) + "%" : "—"], ["Produk", String(p.product || "—")]]; }
   else if (sel.layer === "quakes") { kind = "Gempa BMKG"; title = "M" + Number(p.magnitude).toFixed(1) + " · " + p.location; img = (p.shakemap_url as string) || null;
-    rows = [["Waktu", wib(String(p.occurred_at), true)], ["Kedalaman", p.depth_km + " km"], ["Tsunami", String(p.tsunami || "—")], ["Dirasakan", String(p.felt || "—")]]; }
+    rows = [["Waktu", wib(String(p.occurred_at), true)], ["Pusat gempa", String(p.location || "—")], ["Kedalaman", p.depth_km + " km"], ["Tsunami", String(p.tsunami || "—")], ["Dirasakan", String(p.felt || "—")], ["Sumber", "BMKG TEWS"]]; nf = needsFor("earthquake", null, Number(p.magnitude)); }
   else if (sel.layer === "reports") { kind = String(p.source); title = p.disaster_type ? String(p.disaster_type) : String(p.type || "laporan"); img = (p.image_url as string) || null; link = (p.url as string) || null;
-    rows = [["Waktu", wib(String(p.created_at), true)], ["Kedalaman air", p.depth_cm ? p.depth_cm + " cm" : "—"], ["Keterangan", String(p.text || "—")]]; }
-  else if (sel.layer === "floods") { kind = "Genangan PetaBencana"; title = String(p.name) + ", " + p.parent; rows = [["Kota", String(p.city)], ["Diperbarui", wib(String(p.last_updated), true)]]; }
+    { const ty = String(p.disaster_type || p.type || "lainnya"), d = p.depth_cm != null && p.depth_cm !== "" ? Number(p.depth_cm) : null; title = (HZ_ID[ty] || ty) + (p.city ? " · " + String(p.city).replace(/w/g, (m) => m.toUpperCase()) : "");
+      const impact = d == null ? "Tidak dilaporkan" : d >= 150 ? d + " cm · setinggi atap, rumah terendam" : d >= 70 ? d + " cm · setinggi dada orang dewasa" : d >= 30 ? d + " cm · selutut–sepinggang, kendaraan kecil tidak bisa lewat" : d + " cm · genangan sebatas mata kaki";
+      rows = [["Jenis", HZ_ID[ty] || ty], ["Lokasi", (p.city ? String(p.city) + " · " : "") + sel.lngLat[1].toFixed(4) + ", " + sel.lngLat[0].toFixed(4)], ["Kedalaman / dampak", impact], ["Keterangan lapangan", String(p.text || "—")], ["Status", String(p.status || p.verdict || "—")], ["Sumber & waktu", String(p.source) + (p.channel ? " (" + p.channel + ")" : "") + " · " + wib(String(p.created_at), true)]];
+      nf = needsFor(ty, d); } }
+  else if (sel.layer === "floods") { kind = "Genangan PetaBencana"; title = String(p.name) + ", " + p.parent; rows = [["Jenis", "Banjir (area genangan aktif)"], ["Kota", String(p.city)], ["Tingkat", p.state != null ? "Level " + p.state + " PetaBencana" : "—"], ["Sumber & waktu", "PetaBencana.id · " + wib(String(p.last_updated), true)]]; nf = needsFor("flood", p.state != null && Number(p.state) >= 3 ? 70 : 30); }
   return (
     <div className="pb-2" data-testid="feature-detail">
       <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="text-[12px] text-muted">{kind}</p><h2 className="text-base font-semibold capitalize leading-snug">{title}</h2></div>
         <button aria-label="Kembali ke titik" onClick={onClose} className="-mr-2 flex h-11 shrink-0 items-center gap-1 px-2 text-[13px] font-medium text-ink"><X className="size-4" strokeWidth={SW} />Tutup</button></div>
       {img && <img src={img} alt={"Pratinjau " + kind} loading="lazy" className="mt-2 max-h-48 w-full rounded-lg bg-raised object-contain" />}
       <dl className="mt-2 text-[13px]">{rows.map(([k, v]) => <div key={k} className="flex gap-3 border-t border-line py-1.5 first:border-0"><dt className="w-28 shrink-0 text-muted">{k}</dt><dd className="min-w-0 break-words">{v}</dd></div>)}</dl>
-      {link && <a href={link} target="_blank" rel="noreferrer" className="mt-2 inline-flex h-11 items-center gap-1.5 text-sm font-medium text-accent underline-offset-4 hover:underline">{sel.layer === "sentinel" ? "Buka di Copernicus Browser" : "Buka sumber"}<ExternalLink className="size-3.5" strokeWidth={SW} /></a>}
+      {nf && <div className="mt-2 border-l-2 border-accent pl-3 text-[13px]" data-testid="incident-needs"><p className="font-mono text-[10px] uppercase tracking-[0.08em] text-subtle">Kebutuhan bantuan & tindak lanjut</p><p className="mt-0.5 font-medium">{nf.need}</p><p className="text-muted">{nf.follow}</p><p className="mt-0.5 text-[11px] text-subtle">Disimpulkan dari jenis dan kedalaman yang dilaporkan, bukan permintaan resmi.</p></div>}
+      <div className="mt-2 flex flex-wrap gap-x-4">
+        {sel.layer !== "sentinel" && <button onClick={() => onInspect(sel.lngLat[1], sel.lngLat[0])} data-testid="inspect-point" className="inline-flex h-11 items-center gap-1.5 text-sm font-medium text-ink"><Activity className="size-4" strokeWidth={SW} />Profil risiko & mitigasi titik ini</button>}
+        {link && <a href={link} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center gap-1.5 text-sm font-medium text-accent underline-offset-4 hover:underline">{sel.layer === "sentinel" ? "Buka di Copernicus Browser" : "Buka sumber"}<ExternalLink className="size-3.5" strokeWidth={SW} /></a>}
+      </div>
     </div>
+  );
+}
+
+function MitigationBlock({ m }: { m: Mitigation }) {
+  return (
+    <section className="mt-4 border-t border-line pt-3" data-testid="mitigation">
+      <div className="flex items-baseline justify-between gap-2"><h3 className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-muted">Mitigasi & infrastruktur</h3><span className="text-[11px] text-subtle">{wib(m.computed_at)}</span></div>
+      <dl className="mt-2 grid grid-cols-3 gap-2 text-[12px]">
+        <div><dt className="text-muted">Elevasi DEM</dt><dd className="font-mono text-[16px] tabular-nums">{m.elevation_m ?? "—"}<span className="text-[11px] text-subtle"> m</span></dd></div>
+        <div><dt className="text-muted">Lonjakan debit</dt><dd className="font-mono text-[16px] tabular-nums">{m.hydro_pattern ? m.hydro_pattern.high_flow_days_year : "—"}<span className="text-[11px] text-subtle"> hr/thn</span></dd></div>
+        <div><dt className="text-muted">Hujan 7 hari</dt><dd className="font-mono text-[16px] tabular-nums">{m.rain_pattern ? m.rain_pattern.next7d_mm : "—"}<span className="text-[11px] text-subtle"> mm</span></dd></div>
+      </dl>
+      {m.hydro_pattern && <p className="mt-1.5 text-[12px] text-muted">{m.hydro_pattern.summary}.</p>}
+      <p className="mt-1 text-[12px] text-ink"><span className="text-muted">Jendela pra-kejadian: </span>{m.pre_event_window}</p>
+      {m.structural_recommendations.length === 0 ? <p className="mt-2 text-[13px] text-muted">Belum ada pola kerentanan struktural yang melewati ambang di titik ini.</p> : (
+        <ol className="mt-2 space-y-2">{m.structural_recommendations.map((r, i) => (
+          <li key={r.key} className="text-[13px]"><p className="flex gap-2"><span className="font-mono text-[12px] text-subtle">{i + 1}</span><span className="font-medium">{r.title}<span className={"ml-2 font-mono text-[10px] uppercase tracking-[0.06em] " + (r.priority === "segera" ? "text-alert-ink" : "text-subtle")}>{r.priority}</span></span></p>
+            <p className="pl-5 text-muted">{r.action}</p><p className="pl-5 font-mono text-[11px] leading-snug text-subtle">{r.evidence}</p></li>))}</ol>
+      )}
+      <p className="mt-2 text-[11px] text-subtle">{m.elevation_source} · GloFAS 365 hari · Open-Meteo 7 hari · BMKG · PetaBencana. Rekomendasi indikatif untuk perencanaan, bukan kajian teknis.</p>
+    </section>
   );
 }

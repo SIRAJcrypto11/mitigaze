@@ -1,5 +1,6 @@
 // MitiGaze v2 live layer: 100% real upstream data (BMKG, Open-Meteo, GloFAS, PetaBencana, Copernicus CDSE STAC, Nominatim).
 // Two-tier stale-while-revalidate cache: isolate memory -> Durable Object kv -> upstream. No synthetic data anywhere.
+import { mitigationProfile } from "./mitigation";
 import { Env, KELS, haversine, fetchJson, kvGet, kvSet, all, run, uid, aiCfg, gatewayJson, HttpError } from "./core";
 
 type Hit = { data: any; at: number; cache: string; delayed?: boolean };
@@ -120,6 +121,7 @@ export async function pointV2(env: Env, ctx: ExecutionContext, lat: number, lon:
   let near = KELS[0], dk = Infinity; for (const k of KELS) { const d = haversine(lat, lon, k.lat, k.lon); if (d < dk) { dk = d; near = k; } }
   const adm4 = dk < 12000 ? near.adm4 : null;
   const yearAgo = new Date(Date.now() - 365 * 86400_000).toISOString().slice(0, 10), wk = new Date(Date.now() + 6 * 86400_000).toISOString().slice(0, 10);
+  const mitP = mitigationProfile(env, ctx, lat, lon).catch(() => null);
   const [wx, fl, bm, qk, pb, rev] = await Promise.allSettled([
     cached(env, ctx, "om:" + key, 10 * 60_000, 3 * 3600_000, () => fetchJson("open_meteo", "https://api.open-meteo.com/v1/forecast?latitude=" + la.toFixed(2) + "&longitude=" + lo.toFixed(2) + "&current=precipitation,rain,weather_code,temperature_2m,relative_humidity_2m,wind_speed_10m&hourly=precipitation,precipitation_probability&forecast_hours=24&timezone=Asia%2FJakarta", {}, 7000)),
     cached(env, ctx, "glofas:" + key, 3 * 3600_000, 48 * 3600_000, () => fetchJson("glofas", "https://flood-api.open-meteo.com/v1/flood?latitude=" + la.toFixed(2) + "&longitude=" + lo.toFixed(2) + "&daily=river_discharge&start_date=" + yearAgo + "&end_date=" + wk, {}, 8000)),
@@ -183,7 +185,8 @@ export async function pointV2(env: Env, ctx: ExecutionContext, lat: number, lon:
   let ai: any = { mode: "Mode Resilien", headline: LABEL[level] + " di " + location.name + ": faktor terbesar " + (top ? top.label.toLowerCase() + " (" + top.value + ")" : "tidak tersedia") + ".", actions, grounded_on: factors.map((f) => f.key) };
   if (aiCfg(env).enabled) { try { const { g } = await gatewayJson(env, { lokasi: location.name, skor: score, level, faktor: factors, hujan_24j: weather?.next24h_mm, debit: river?.peak_m3s }); if (g?.headline) ai = { mode: "AI Gateway", headline: String(g.headline).slice(0, 220), actions: (g.actions || actions).slice(0, 3), grounded_on: ai.grounded_on }; } catch {} }
 
-  return { location, weather, river, bmkg, quakes_nearby: qNear.slice(0, 5), reports_nearby: { petabencana_24h: pbr.length, warga_24h: commNear.length, flood_areas_active_id: floodNear },
+  const mitigation_profile = await mitP;
+  return { mitigation_profile, location, weather, river, bmkg, quakes_nearby: qNear.slice(0, 5), reports_nearby: { petabencana_24h: pbr.length, warga_24h: commNear.length, flood_areas_active_id: floodNear },
     risk, ai, sources_down: [["open_meteo", wx], ["glofas", fl], ["bmkg_cuaca", bm], ["bmkg_gempa", qk], ["petabencana", pb]].filter(([, r]: any) => r.status === "rejected").map(([k]) => k).filter((k) => !(k === "bmkg_cuaca" && !adm4)),
     timings_ms: Date.now() - t0 };
 }

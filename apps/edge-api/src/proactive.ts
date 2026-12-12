@@ -4,6 +4,7 @@
 import { Env, haversine, fetchJson, all, one, run, uid, aiCfg, gatewayJson, aiStatus } from "./core";
 import { cached, quakesV2, floodsV2 } from "./live";
 import { hazards } from "./ops";
+import { mitigationProfile } from "./mitigation";
 
 export const PERIOD_MS = 15 * 60_000;
 const iso = (t: number) => new Date(t).toISOString();
@@ -85,7 +86,8 @@ async function search(env: Env, ctx: ExecutionContext, c: Cand) {
   let traj: any = null;
   if (om.status === "fulfilled") { const h = om.value.data.hourly || {}; const pts = (h.time || []).map((t: string, i: number) => ({ t, mm: h.precipitation?.[i] ?? 0, p: h.precipitation_probability?.[i] ?? null }));
     const peak = pts.reduce((m: any, x: any) => (x.mm > (m?.mm ?? -1) ? x : m), null); traj = { hours: pts, peak, total: +pts.reduce((s: number, x: any) => s + x.mm, 0).toFixed(1), at: iso(om.value.at) }; }
-  return { s1: S1?.length ?? null, s2: S2?.length ?? null, scene: l1?.id || l2?.id || null, traj };
+  const mitigation = await mitigationProfile(env, ctx, c.lat, c.lon).catch(() => null);
+  return { s1: S1?.length ?? null, s2: S2?.length ?? null, scene: l1?.id || l2?.id || null, traj, mitigation };
 }
 
 // ---------- stage 3: VALIDATE ----------
@@ -129,7 +131,7 @@ export async function proactiveRun(env: Env, ctx0: any, trigger: string, nextRun
     const top = d.cands.slice(0, 8); const t1 = Date.now();
     const found = await Promise.all(top.map((c) => search(env, ctx, c).catch(() => null)));
     const withScene = found.filter((f) => f?.scene).length;
-    trace.push({ stage: "telusuri", label: "Telusuri", count: top.length, ms: Date.now() - t1, detail: top.length + " area teratas ditelusuri ke Copernicus CDSE STAC (Sentinel-1/2) + lintasan hujan per jam Open-Meteo · " + withScene + " area punya lintasan satelit 12 hari", sources: ["Copernicus CDSE STAC", "Open-Meteo hourly"] });
+    trace.push({ stage: "telusuri", label: "Telusuri", count: top.length, ms: Date.now() - t1, detail: top.length + " area teratas ditelusuri ke Copernicus CDSE STAC (Sentinel-1/2) + lintasan hujan per jam Open-Meteo + DEM elevasi & riwayat debit 365 hari (profil mitigasi struktural) · " + withScene + " area punya lintasan satelit 12 hari", sources: ["Copernicus CDSE STAC", "Open-Meteo hourly"] });
     const t2 = Date.now(); const val = top.map((c, i) => { const v = validate(c); return { c, v, f: found[i], g: guidance(c, v, found[i]?.traj) }; });
     const keep = val.filter((x) => x.v.confidence >= 25 || x.c.flags.includes("laporan_petabencana") || x.c.flags.includes("gempa"));
     if (aiCfg(env).enabled && keep.length) { try { const { g } = await gatewayJson(env, { tugas: "Tulis 1 judul + 1 tindakan preventif per area, hanya dari bukti", area: keep.map((x) => ({ nama: x.c.name, tingkat: x.v.severity, bukti: x.c.evidence.filter((e) => e.triggered).map((e) => e.metric + ": " + e.value) })) });
@@ -142,7 +144,7 @@ export async function proactiveRun(env: Env, ctx0: any, trigger: string, nextRun
       x.c.province = await province(env, ctx, x.c);
       const fp = x.c.key + "|" + [...x.c.hazards].sort().join("+");
       const prev = await one(env, "SELECT id, severity, created_at FROM proactive_advisories WHERE fingerprint=? AND updated_at > ? ORDER BY updated_at DESC LIMIT 1", fp, iso(Date.now() - 24 * 3600_000));
-      const stage = { deteksi: x.c.flags, telusuri: x.f ? { sentinel1_scenes: x.f.s1, sentinel2_scenes: x.f.s2, scene: x.f.scene, rain_trajectory: x.f.traj } : null, validasi: { corroboration: x.v.corroboration, groups: x.v.groups, satellite: x.v.satellite, hazard_score: x.c.hazard_score } };
+      const stage = { deteksi: x.c.flags, telusuri: x.f ? { sentinel1_scenes: x.f.s1, sentinel2_scenes: x.f.s2, scene: x.f.scene, rain_trajectory: x.f.traj, mitigation: x.f.mitigation } : null, validasi: { corroboration: x.v.corroboration, groups: x.v.groups, satellite: x.v.satellite, hazard_score: x.c.hazard_score } };
       const args = [id, x.c.name, x.c.province, +x.c.lat.toFixed(4), +x.c.lon.toFixed(4), x.v.severity, JSON.stringify(stage), x.g.headline, x.g.action, JSON.stringify(x.c.evidence.map(({ intensity, ...e }) => e)), x.v.confidence];
       if (!prev) { await run(env, "INSERT INTO proactive_advisories(run_id, region_name, province, lat, lon, severity, stage_summary_json, headline, preventive_action, evidence_sources_json, confidence_score, id, status, created_at, updated_at, notified_at, fingerprint, corroboration) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", ...args, uid(), "baru", nowS, nowS, nowS, fp, x.v.corroboration); emitted++; }
       else { const esc = SEV.indexOf(x.v.severity as any) > SEV.indexOf(prev.severity);
