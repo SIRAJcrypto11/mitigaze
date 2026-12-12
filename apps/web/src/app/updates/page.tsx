@@ -202,7 +202,7 @@ export default function UpdatesPage() {
     <div className="mx-auto w-full max-w-4xl px-4 pb-10 pt-4 lg:px-8 lg:pt-8">
       <PageHead kicker="Pembaruan" title="Pembaruan" sub="Apa yang baru di MitiGaze, kapan dirilis, dan bagaimana diverifikasi di produksi." />
       <section data-testid="live-banner" className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-b border-line pb-5 sm:grid-cols-4">
-        <B k="Versi live" v={VERSION} sub={"rilis " + wib(V42_AT)} />
+        <B k="Versi live" v={VERSION} sub={"rilis " + wib(RELEASES[0].at)} />
         <B k="Pindai AI terakhir" v={st ? wib(st.last_run_at, false) : null} sub={st ? ago(st.last_run_at) + (st.last_run ? " · " + st.last_run.anomalies_detected + " anomali" : "") : ""} />
         <B k="Pindai berikutnya" v={st ? wib(st.next_run_at, false) : null} sub={st ? (st.alarm_active ? "otomatis tiap 15 mnt" : "menunggu jadwal") : ""} />
         <B k="Pipeline data live" v={pipes == null ? null : pipes + "/6"} sub={lv?.latest_sentinel_scene ? "Sentinel " + wib(lv.latest_sentinel_scene.acquired_at) : "BMKG · Open-Meteo · GloFAS · STAC · PetaBencana · AI"} />
