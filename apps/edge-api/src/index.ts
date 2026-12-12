@@ -452,7 +452,7 @@ async function migrateUsers(env: Env) {
 const adminEmails = (env: Env) => String(env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 const authRate = new Map<string, { n: number; at: number }>();
 const SSO_AUTHORIZE = "https://app.snishop.com/sso_satellite", SSO_EXCHANGE = "https://app.snishop.com/api/sso/exchange/", SSO_CALLBACK = "/auth/snishop/callback";
-const SSO_REDIRECTS = new Set(["https://mitigaze.pages.dev/auth/snishop/callback", "https://mitigaze.snishop.com/auth/snishop/callback", "http://localhost:3000/auth/snishop/callback"]);
+const SSO_REDIRECTS = new Set(["https://mitigaze.id/auth/snishop/callback", "https://www.mitigaze.id/auth/snishop/callback", "https://mitigaze.pages.dev/auth/snishop/callback", "https://mitigaze.snishop.com/auth/snishop/callback", "http://localhost:3000/auth/snishop/callback"]);
 on("GET", "/api/v3/auth/sso-status", async ({ env }) => {
   const gid = String(env.GOOGLE_CLIENT_ID || "").trim(), ssoOn = !!String(env.SNISHOP_SSO_SECRET || "").trim();
   return {

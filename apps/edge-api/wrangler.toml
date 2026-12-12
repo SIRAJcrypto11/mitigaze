@@ -13,7 +13,7 @@ LLM_API_URL = "https://app.snishop.com/api/ai/index.php/v1/chat/completions"
 # Public SNIJaga ownership token for mitigaze-api.snishop.workers.dev (not a secret)
 SNIJAGA_VERIFY_TOKEN = "951939887b144e4c24cf2f17c1e29e35"
 DEMO_MODE = "true"
-CORS_ORIGINS = "https://mitigaze.snishop.com,https://mitigaze.pages.dev,http://localhost:3000,http://127.0.0.1:3000"
+CORS_ORIGINS = "https://mitigaze.id,https://www.mitigaze.id,https://mitigaze.snishop.com,https://mitigaze.pages.dev,http://localhost:3000,http://127.0.0.1:3000"
 
 # Data store: SQLite-backed Durable Object (free plan). D1 free quota on this account is fully used by other projects.
 [[durable_objects.bindings]]
