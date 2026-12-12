@@ -30,6 +30,7 @@ async function province(env: Env, ctx: ExecutionContext, c: Cand) {
   } catch { return null; }
 }
 
+const mmf = (x: number | null | undefined, u = " mm") => x == null ? "—" : x.toLocaleString("id-ID", { maximumFractionDigits: 1 }) + u;
 // ---------- stage 1: DETECT ----------
 async function detect(env: Env, ctx: ExecutionContext) {
   const t0 = Date.now();
@@ -45,9 +46,9 @@ async function detect(env: Env, ctx: ExecutionContext) {
     const cn = comm.filter((c: any) => haversine(a.lat, a.lon, c.lat, c.lon) < 25000);
     if (cn.length) { ev.push({ source: "Laporan warga MitiGaze (terverifikasi)", group: "lapangan", metric: "Laporan terkonfirmasi ≤25 km, 48 jam", value: cn.length + " laporan · terbaru " + cn[0].id.slice(0, 8), observed_at: cn.map((c: any) => c.created_at).sort().pop(), url: null, triggered: true, intensity: clamp(cn.length / 3) }); flags.push("laporan_warga"); }
     if (a.river_pct != null) { const trig = a.river_pct >= THRESHOLDS.river_pct;
-      ev.push({ source: "GloFAS v4 (Copernicus EMS) via Open-Meteo", group: "hidrologi", metric: "Debit sungai puncak 7 hari vs 1 tahun", value: "persentil " + a.river_pct + (a.river_peak_m3s != null ? " · " + a.river_peak_m3s + " m³/s" : ""), observed_at: telAt, url: "https://flood-api.open-meteo.com/v1/flood?latitude=" + a.lat.toFixed(2) + "&longitude=" + a.lon.toFixed(2) + "&daily=river_discharge", triggered: trig, intensity: clamp((a.river_pct - 50) / 45) }); if (trig) flags.push("debit_tinggi"); }
+      ev.push({ source: "GloFAS v4 (Copernicus EMS) via Open-Meteo", group: "hidrologi", metric: "Debit sungai puncak 7 hari vs 1 tahun", value: "P" + a.river_pct + (a.river_peak_m3s != null ? " · puncak " + mmf(a.river_peak_m3s, " m³/s") : ""), observed_at: telAt, url: "https://flood-api.open-meteo.com/v1/flood?latitude=" + a.lat.toFixed(2) + "&longitude=" + a.lon.toFixed(2) + "&daily=river_discharge", triggered: trig, intensity: clamp((a.river_pct - 50) / 45) }); if (trig) flags.push("debit_tinggi"); }
     if (a.rain_past24_mm != null) { const trig = (a.rain_next6_mm ?? 0) >= THRESHOLDS.rain_6h_mm || (a.rain_past24_mm ?? 0) >= THRESHOLDS.rain_24h_mm || (a.rain_next24_mm ?? 0) >= THRESHOLDS.rain_24h_mm;
-      ev.push({ source: "Open-Meteo (ECMWF/ICON/GFS)", group: "meteorologi", metric: "Curah hujan 24 jam lalu / 6 jam / 24 jam ke depan", value: a.rain_past24_mm + " / " + (a.rain_next6_mm ?? "—") + " / " + (a.rain_next24_mm ?? "—") + " mm", observed_at: telAt, url: "https://api.open-meteo.com/v1/forecast?latitude=" + a.lat.toFixed(2) + "&longitude=" + a.lon.toFixed(2) + "&hourly=precipitation", triggered: trig, intensity: clamp(Math.max((a.rain_next6_mm ?? 0) / 40, ((a.rain_past24_mm ?? 0) + (a.rain_next24_mm ?? 0)) / 100)) }); if (trig) flags.push("hujan_lebat"); }
+      ev.push({ source: "Open-Meteo (ECMWF/ICON/GFS)", group: "meteorologi", metric: "Curah hujan lalu dan prakiraan", value: "Hujan 24j: " + mmf(a.rain_past24_mm) + " · 6j ke depan: " + mmf(a.rain_next6_mm) + " · 24j ke depan: " + mmf(a.rain_next24_mm), observed_at: telAt, url: "https://api.open-meteo.com/v1/forecast?latitude=" + a.lat.toFixed(2) + "&longitude=" + a.lon.toFixed(2) + "&hourly=precipitation", triggered: trig, intensity: clamp(Math.max((a.rain_next6_mm ?? 0) / 40, ((a.rain_past24_mm ?? 0) + (a.rain_next24_mm ?? 0)) / 100)) }); if (trig) flags.push("hujan_lebat"); }
     const q = quakes.map((x) => ({ ...x, km: Math.round(haversine(a.lat, a.lon, x.lat, x.lon) / 1000) })).filter((x) => x.km <= THRESHOLDS.quake_km).sort((x, y) => y.magnitude - x.magnitude)[0];
     if (q) { ev.push({ source: "BMKG TEWS", group: "seismik", metric: "Gempa M5+ / dirasakan ≤150 km, 72 jam", value: "M" + q.magnitude + " · " + q.km + " km · " + q.location + (q.felt ? " · dirasakan " + q.felt : ""), observed_at: q.occurred_at, url: q.shakemap_url || "https://www.bmkg.go.id/gempabumi/gempabumi-terkini", triggered: true, intensity: clamp((q.magnitude - 4.5) / 2) * clamp(1 - q.km / 200) }); flags.push("gempa"); }
     if (!flags.length) continue;
@@ -181,11 +182,11 @@ export async function proactiveFeed(env: Env, since: string | null, alarmAt: num
   const sinceOk = since && !isNaN(Date.parse(since)) ? iso(Date.parse(since)) : null;
   const fresh = sinceOk ? advs.filter((a: any) => a.notified_at && a.notified_at > sinceOk) : [];
   return { generated_at: iso(Date.now()), engine: engineInfo(runs[0], alarmAt, tot?.n || 0), advisories: advs.map(adv), runs: runs.map(runOut), latest_run: runs[0] ? runOut(runs[0]) : null,
-    since: sinceOk, new_count: fresh.length, new_ids: fresh.map((a: any) => a.id), thresholds: THRESHOLDS, method: "Deteksi → Telusuri → Validasi → Notifikasi, otomatis tiap 15 menit (Durable Object alarm). Skor keyakinan = bobot kelompok sumber independen yang terpicu × intensitas terukur." };
+    since: sinceOk, new_count: fresh.length, new_ids: fresh.map((a: any) => a.id), thresholds: THRESHOLDS, method: "Deteksi → Telusuri → Validasi → Notifikasi, otomatis tiap 15 menit. Skor keyakinan = bobot kelompok sumber independen yang terpicu × intensitas terukur." };
 }
 function engineInfo(last: any, alarmAt: number | null, total: number) {
   const next = alarmAt || (last?.next_run_at ? Date.parse(last.next_run_at) : null);
-  return { schedule: "tiap 15 menit", period_min: 15, scheduler: "Durable Object alarm", alarm_active: !!alarmAt, last_run_at: last?.finished_at || null, last_status: last?.status || null, last_trigger: last?.trigger_type || null,
+  return { schedule: "tiap 15 menit", period_min: 15, scheduler: "Pemindaian otomatis", alarm_active: !!alarmAt, last_run_at: last?.finished_at || null, last_status: last?.status || null, last_trigger: last?.trigger_type || null,
     next_run_at: next ? iso(next) : null, engine_mode: last?.engine_mode || "Mode Resilien", total_advisories: total,
     sources: ["Open-Meteo", "GloFAS v4", "BMKG TEWS", "PetaBencana.id", "Copernicus CDSE STAC (Sentinel-1/2)", "Laporan warga MitiGaze"] };
 }

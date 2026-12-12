@@ -22,7 +22,7 @@ export interface LivingStatus {
 }
 export interface AreaStatus { adm4: string; kelurahan: string; level: Level; level_num: number; label: string; message: string; score: number; deescalated: boolean }
 
-export const modeLabel = (m?: string) => (m === "gateway_live" ? "AI Gateway" : "Mode Resilien");
+export const modeLabel = (m?: string) => (m === "gateway_live" ? "AI Gateway" : "Analisis otomatis");
 const LEVEL_DOT: Record<Level, string> = { normal: "bg-success-dot", waspada: "bg-warning-dot", siaga: "bg-warning-dot", bahaya: "bg-danger-dot" };
 const LEVEL_TEXT: Record<Level, string> = { normal: "text-success", waspada: "text-warning", siaga: "text-warning", bahaya: "text-danger" };
 const SRC_DOT = { hijau: "bg-success-dot", kuning: "bg-warning-dot", merah: "bg-danger-dot" } as const;
@@ -60,7 +60,7 @@ export function AIInsightCard({ ai, compact = false, testId = "ai-insight" }: { 
   if (!ai) return null;
   const TrendIcon = ai.trend === "naik" ? TrendingUp : ai.trend === "turun" ? TrendingDown : Minus;
   return (
-    <section data-testid={testId} className="appear rounded-lg border border-line border-l-4 border-l-ai bg-surface p-3">
+    <section data-testid={testId} className="appear card p-3">
       <AiBadge mode={ai.mode} at={ai.generated_at} />
       <p className="mt-1.5 flex items-start gap-1.5 text-base font-semibold leading-snug"><TrendIcon className={"mt-0.5 size-4 shrink-0 " + (ai.trend === "naik" ? "text-danger" : ai.trend === "turun" ? "text-success" : "text-subtle")} strokeWidth={SW} />{ai.headline}</p>
       <p className="mt-1 text-sm text-muted">{ai.recommendation}.</p>
@@ -151,7 +151,7 @@ export function CrisisBanner({ status, onFocus }: { status: AreaStatus | null; o
     );
   if (status.deescalated)
     return (
-      <div role="status" data-testid="deescalation-banner" className="sheet-in pointer-events-auto flex items-center gap-2 rounded-lg border border-line border-l-4 border-l-success bg-surface p-2.5 pl-3">
+      <div role="status" data-testid="deescalation-banner" className="sheet-in pointer-events-auto flex items-center gap-2 float rounded-xl bg-surface p-2.5 pl-3">
         <ShieldCheck className="size-5 shrink-0 text-success" strokeWidth={SW} />
         <p className="min-w-0 flex-1 text-sm"><span className="font-semibold">Aman · Risiko menurun</span><span className="block truncate text-xs text-muted">Tetap pantau update.</span></p>
         <button onClick={() => setHidden(key)} aria-label="Tutup" className="motion inline-flex size-11 items-center justify-center rounded-md"><X className="size-4" strokeWidth={SW} /></button>

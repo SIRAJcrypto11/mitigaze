@@ -189,15 +189,15 @@ function Header({ info, loading, err, lvl, onRetry, expanded, onExpand }: { info
     <div data-testid="risk-hud">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="truncate text-lg font-semibold leading-tight">{info.location.name}</h1>
-          <p className="truncate text-[13px] text-muted">{info.location.detail}</p>
+          <h1 className="truncate text-[19px] font-semibold leading-tight tracking-[-0.02em]">{info.location.name}</h1>
+          <p className="truncate text-[14px] text-muted">{info.location.detail}</p>
         </div>
         <div className="shrink-0 text-right">
           <p className="font-mono text-[28px] font-medium leading-none tabular-nums" data-testid="risk-score">{Math.round(info.risk.score)}<span className="text-sm text-subtle">/100</span></p>
           <p className={"mt-1 inline-flex items-center gap-1.5 text-sm font-medium " + TXT[lvl]}><span className={"size-2 rounded-full " + DOT[lvl]} />{info.risk.label}</p>
         </div>
       </div>
-      <p className="mt-2 text-[14px] leading-snug text-ink">{info.ai.headline}{loading && <Loader2 className="ml-1 inline size-3.5 animate-spin text-muted" />}</p>
+      <p className="mt-2 text-[15px] leading-snug text-ink">{info.ai.headline}{loading && <Loader2 className="ml-1 inline size-3.5 animate-spin text-muted" />}</p>
       <dl className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-line text-center">
         <Stat k="Hujan kini" v={w ? w.current.precipitation_mm.toFixed(1) : "—"} u="mm/jam" />
         <Stat k="6 jam ke depan" v={w ? w.next6h_mm.toFixed(1) : "—"} u="mm" />
@@ -207,7 +207,7 @@ function Header({ info, loading, err, lvl, onRetry, expanded, onExpand }: { info
   );
 }
 function Stat({ k, v, u }: { k: string; v: string; u: string }) {
-  return <div className="bg-surface px-1 py-2"><dt className="text-[11px] text-muted">{k}</dt><dd className="font-mono text-base font-medium tabular-nums">{v}</dd><dd className="text-[11px] text-subtle">{u}</dd></div>;
+  return <div className="bg-surface px-1 py-2"><dt className="text-[12px] text-muted">{k}</dt><dd className="text-[17px] font-semibold tabular-nums">{v}</dd><dd className="text-[12px] text-subtle">{u}</dd></div>;
 }
 
 function Details({ info, tab, quakes, quakeAt, onQuake }: { info: Point; tab: Tab; quakes: Quake[]; quakeAt: string | null; onQuake: (q: Quake) => void }) {
@@ -239,8 +239,8 @@ function Details({ info, tab, quakes, quakeAt, onQuake }: { info: Point; tab: Ta
         </section>
       )}
       {tab === "ringkas" && <section>
-        <H t="Langkah yang disarankan" s={info.ai.mode} />
-        <ul className="mt-2 space-y-1.5">{info.ai.actions.map((a) => <li key={a} className="flex gap-2"><span className="mt-2 size-1 shrink-0 rounded-full bg-ink" />{a}</li>)}</ul>
+        <H t="Langkah yang disarankan" s="analisis otomatis" />
+        <ul className="mt-2 space-y-2 text-[15px] leading-relaxed">{info.ai.actions.map((a) => <li key={a} className="flex gap-2.5"><span className="mt-2.5 size-1.5 shrink-0 rounded-full bg-accent" />{a}</li>)}</ul>
         {info.mitigation_profile && <MitigationBlock m={info.mitigation_profile} />}
         <p className="mt-3 text-[12px] text-muted">Sumber: {info.risk.factors.length} faktor live · skor dihitung {wib(info.risk.computed_at)}. Buka tab Cuaca & skor untuk rincian.</p>
       </section>}
@@ -255,7 +255,7 @@ function Details({ info, tab, quakes, quakeAt, onQuake }: { info: Point; tab: Ta
     </div>
   );
 }
-function H({ t, s }: { t: string; s?: string }) { return <div className="flex items-baseline justify-between gap-2"><h2 className="text-[13px] font-semibold">{t}</h2>{s && <span className="shrink-0 text-[11px] text-subtle">{s}</span>}</div>; }
+function H({ t, s }: { t: string; s?: string }) { return <div className="flex items-baseline justify-between gap-2"><h2 className="text-[15px] font-semibold tracking-[-0.01em]">{t}</h2>{s && <span className="shrink-0 text-[12px] text-subtle">{s}</span>}</div>; }
 
 const HZ_ID: Record<string, string> = { flood: "Banjir", earthquake: "Gempa", wind: "Angin kencang", haze: "Kabut asap", volcano: "Gunung api", fire: "Kebakaran", banjir: "Banjir", genangan: "Genangan", longsor: "Longsor", gempa: "Gempa", pohon_tumbang: "Pohon tumbang", jalan_putus: "Jalan putus", lainnya: "Lainnya" };
 function needsFor(type: string, depth: number | null, mag?: number): { need: string; follow: string } {
@@ -285,11 +285,11 @@ function FeatureDetail({ sel, onClose, onInspect }: { sel: Picked; onClose: () =
   else if (sel.layer === "floods") { kind = "Genangan PetaBencana"; title = String(p.name) + ", " + p.parent; rows = [["Jenis", "Banjir (area genangan aktif)"], ["Kota", String(p.city)], ["Tingkat", p.state != null ? "Level " + p.state + " PetaBencana" : "—"], ["Sumber & waktu", "PetaBencana.id · " + wib(String(p.last_updated), true)]]; nf = needsFor("flood", p.state != null && Number(p.state) >= 3 ? 70 : 30); }
   return (
     <div className="pb-2" data-testid="feature-detail">
-      <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="text-[12px] text-muted">{kind}</p><h2 className="text-base font-semibold capitalize leading-snug">{title}</h2></div>
+      <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="text-[13px] text-muted">{kind}</p><h2 className="text-[18px] font-semibold capitalize leading-snug tracking-[-0.02em]">{title}</h2></div>
         <button aria-label="Kembali ke titik" onClick={onClose} className="-mr-2 flex h-11 shrink-0 items-center gap-1 px-2 text-[13px] font-medium text-ink"><X className="size-4" strokeWidth={SW} />Tutup</button></div>
       {img && <img src={img} alt={"Pratinjau " + kind} loading="lazy" className="mt-2 max-h-48 w-full rounded-lg bg-raised object-contain" />}
-      <dl className="mt-2 text-[13px]">{rows.map(([k, v]) => <div key={k} className="flex gap-3 border-t border-line py-1.5 first:border-0"><dt className="w-28 shrink-0 text-muted">{k}</dt><dd className="min-w-0 break-words">{v}</dd></div>)}</dl>
-      {nf && <div className="mt-2 border-l-2 border-accent pl-3 text-[13px]" data-testid="incident-needs"><p className="font-mono text-[10px] uppercase tracking-[0.08em] text-subtle">Kebutuhan bantuan & tindak lanjut</p><p className="mt-0.5 font-medium">{nf.need}</p><p className="text-muted">{nf.follow}</p><p className="mt-0.5 text-[11px] text-subtle">Disimpulkan dari jenis dan kedalaman yang dilaporkan, bukan permintaan resmi.</p></div>}
+      <dl className="mt-2 text-[14px]">{rows.map(([k, v]) => <div key={k} className="flex gap-3 border-t border-line py-2 first:border-0"><dt className="w-28 shrink-0 text-[13px] text-muted">{k}</dt><dd className="min-w-0 break-words">{v}</dd></div>)}</dl>
+      {nf && <div className="mt-3 rounded-xl bg-raised px-3.5 py-3 text-[14px]" data-testid="incident-needs"><p className="text-[13px] font-semibold text-ink">Kebutuhan bantuan & tindak lanjut</p><p className="mt-1 font-medium leading-snug">{nf.need}</p><p className="mt-0.5 leading-snug text-muted">{nf.follow}</p><p className="mt-1.5 text-[12px] text-subtle">Disimpulkan dari jenis dan kedalaman yang dilaporkan, bukan permintaan resmi.</p></div>}
       <div className="mt-2 flex flex-wrap gap-x-4">
         {sel.layer !== "sentinel" && <button onClick={() => onInspect(sel.lngLat[1], sel.lngLat[0])} data-testid="inspect-point" className="inline-flex h-11 items-center gap-1.5 text-sm font-medium text-ink"><Activity className="size-4" strokeWidth={SW} />Profil risiko & mitigasi titik ini</button>}
         {link && <a href={link} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center gap-1.5 text-sm font-medium text-accent underline-offset-4 hover:underline">{sel.layer === "sentinel" ? "Buka di Copernicus Browser" : "Buka sumber"}<ExternalLink className="size-3.5" strokeWidth={SW} /></a>}
@@ -299,22 +299,22 @@ function FeatureDetail({ sel, onClose, onInspect }: { sel: Picked; onClose: () =
 }
 
 function MitigationBlock({ m }: { m: Mitigation }) {
+  const n = (x: number | null | undefined) => x == null ? "—" : x.toLocaleString("id-ID", { maximumFractionDigits: 1 });
   return (
-    <section className="mt-4 border-t border-line pt-3" data-testid="mitigation">
-      <div className="flex items-baseline justify-between gap-2"><h3 className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-muted">Mitigasi & infrastruktur</h3><span className="text-[11px] text-subtle">{wib(m.computed_at)}</span></div>
-      <dl className="mt-2 grid grid-cols-3 gap-2 text-[12px]">
-        <div><dt className="text-muted">Elevasi DEM</dt><dd className="font-mono text-[16px] tabular-nums">{m.elevation_m ?? "—"}<span className="text-[11px] text-subtle"> m</span></dd></div>
-        <div><dt className="text-muted">Lonjakan debit</dt><dd className="font-mono text-[16px] tabular-nums">{m.hydro_pattern ? m.hydro_pattern.high_flow_days_year : "—"}<span className="text-[11px] text-subtle"> hr/thn</span></dd></div>
-        <div><dt className="text-muted">Hujan 7 hari</dt><dd className="font-mono text-[16px] tabular-nums">{m.rain_pattern ? m.rain_pattern.next7d_mm : "—"}<span className="text-[11px] text-subtle"> mm</span></dd></div>
+    <section className="mt-5 border-t border-line pt-4" data-testid="mitigation">
+      <div className="flex items-baseline justify-between gap-2"><h3 className="text-[16px] font-semibold tracking-[-0.02em]">Mitigasi & infrastruktur</h3><span className="text-[12px] tabular-nums text-subtle">{wib(m.computed_at)}</span></div>
+      <dl className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-line text-[12px]">
+        <div className="bg-surface px-2.5 py-2"><dt className="text-muted">Elevasi DEM</dt><dd className="text-[17px] font-semibold tabular-nums">{n(m.elevation_m)}<span className="text-[12px] font-normal text-subtle"> m</span></dd></div>
+        <div className="bg-surface px-2.5 py-2"><dt className="text-muted">Debit puncak</dt><dd className="text-[17px] font-semibold tabular-nums">{m.hydro_pattern ? "P" + m.hydro_pattern.peak7_percentile : "—"}<span className="text-[12px] font-normal text-subtle"> 7 hari</span></dd></div>
+        <div className="bg-surface px-2.5 py-2"><dt className="text-muted">Hujan 7 hari</dt><dd className="text-[17px] font-semibold tabular-nums">{m.rain_pattern ? n(m.rain_pattern.next7d_mm) : "—"}<span className="text-[12px] font-normal text-subtle"> mm</span></dd></div>
       </dl>
-      {m.hydro_pattern && <p className="mt-1.5 text-[12px] text-muted">{m.hydro_pattern.summary}.</p>}
-      <p className="mt-1 text-[12px] text-ink"><span className="text-muted">Jendela pra-kejadian: </span>{m.pre_event_window}</p>
-      {m.structural_recommendations.length === 0 ? <p className="mt-2 text-[13px] text-muted">Belum ada pola kerentanan struktural yang melewati ambang di titik ini.</p> : (
-        <ol className="mt-2 space-y-2">{m.structural_recommendations.map((r, i) => (
-          <li key={r.key} className="text-[13px]"><p className="flex gap-2"><span className="font-mono text-[12px] text-subtle">{i + 1}</span><span className="font-medium">{r.title}<span className={"ml-2 font-mono text-[10px] uppercase tracking-[0.06em] " + (r.priority === "segera" ? "text-alert-ink" : "text-subtle")}>{r.priority}</span></span></p>
-            <p className="pl-5 text-muted">{r.action}</p><p className="pl-5 font-mono text-[11px] leading-snug text-subtle">{r.evidence}</p></li>))}</ol>
+      <p className="mt-2.5 text-[14px] leading-snug"><span className="text-muted">Jendela pra-kejadian: </span>{m.pre_event_window.replace(/(\d)\.(\d)/g, "$1,$2")}</p>
+      {m.structural_recommendations.length === 0 ? <p className="mt-3 text-[14px] text-muted">Belum ada pola kerentanan struktural yang melewati ambang di titik ini.</p> : (
+        <ol className="mt-3 space-y-3" data-testid="mitigation-recs">{m.structural_recommendations.map((r) => (
+          <li key={r.key} className="rounded-lg bg-raised px-3 py-2.5"><p className="flex items-start justify-between gap-2 text-[14px] font-semibold leading-snug">{r.title}<span className={"shrink-0 text-[12px] font-medium " + (r.priority === "segera" ? "text-alert-ink" : "text-subtle")}>{r.priority === "segera" ? "Segera" : r.priority === "terjadwal" ? "Terjadwal" : "Jangka menengah"}</span></p>
+            <p className="mt-0.5 text-[13px] leading-snug text-muted tabular-nums">{r.evidence.replace(/(\d)\.(\d)/g, "$1,$2")}</p><p className="mt-1 text-[14px] leading-snug">{r.action}</p></li>))}</ol>
       )}
-      <p className="mt-2 text-[11px] text-subtle">{m.elevation_source} · GloFAS 365 hari · Open-Meteo 7 hari · BMKG · PetaBencana. Rekomendasi indikatif untuk perencanaan, bukan kajian teknis.</p>
+      <p className="mt-3 text-[12px] leading-relaxed text-subtle">{m.elevation_source} · GloFAS 365 hari · Open-Meteo 7 hari · BMKG · PetaBencana. Rekomendasi indikatif untuk perencanaan, bukan kajian teknis.</p>
     </section>
   );
 }

@@ -58,6 +58,7 @@ function LiveMapImpl(p: Props) {
       if (typeof ml.setWorkerUrl === "function") ml.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
       if (dead || !el.current) return;
       const map = new ml.Map({ container: el.current, style: STYLE, center: cb.current.center, zoom: cb.current.zoom, attributionControl: false, dragRotate: false, pitchWithRotate: false, maxPitch: 0, fadeDuration: 150, minZoom: 3.5, maxBounds: [[80, -20], [155, 16]] });
+      (window as unknown as { __mgMap?: unknown }).__mgMap = map;
       map.touchZoomRotate.disableRotation();
       m.current = map;
       new ResizeObserver(() => map.resize()).observe(el.current);

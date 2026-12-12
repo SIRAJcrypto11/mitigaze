@@ -32,11 +32,11 @@ export function useNow(ms = 30000) { const [n, setN] = useState<number | null>(n
 export function PageHead({ kicker, title, sub, aside }: { kicker: string; title: string; sub?: ReactNode; aside?: ReactNode }) {
   const n = useNow();
   return (
-    <header className="flex flex-wrap items-end justify-between gap-3 border-b border-ink/80 pb-3">
+    <header className="flex flex-wrap items-end justify-between gap-3 border-b border-ink/80 pb-4">
       <div className="min-w-0">
-        <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-subtle">{kicker}{n ? " · " + wib(new Date(n).toISOString()) : ""}</p>
-        <h1 className="mt-1 text-[26px] font-semibold leading-tight tracking-[-0.01em] lg:text-[30px]">{title}</h1>
-        {sub && <p className="mt-1 max-w-2xl text-[14px] text-muted">{sub}</p>}
+        <p className="text-[13px] text-subtle" aria-label={kicker}><span className="text-muted">{kicker}</span>{n ? <span className="tabular-nums"> · {wib(new Date(n).toISOString())}</span> : null}</p>
+        <h1 className="mt-1 text-[24px] font-semibold leading-[1.15] tracking-[-0.02em] [text-wrap:balance] lg:text-[30px]">{title}</h1>
+        {sub && <p className="mt-1.5 max-w-[62ch] text-[15px] leading-relaxed text-muted">{sub}</p>}
       </div>
       {aside}
     </header>
@@ -45,7 +45,7 @@ export function PageHead({ kicker, title, sub, aside }: { kicker: string; title:
 export function Sec({ label, aside, children, className = "", id }: { label: string; aside?: ReactNode; children: ReactNode; className?: string; id?: string }) {
   return (
     <section className={className} id={id} data-testid={id}>
-      <div className="flex items-baseline justify-between gap-3 border-b border-line pb-1.5"><h2 className="font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-muted">{label}</h2>{aside && <span className="text-[12px] text-subtle">{aside}</span>}</div>
+      <div className="flex items-baseline justify-between gap-3 border-b border-line pb-2"><h2 className="min-w-0 text-[17px] font-semibold leading-snug tracking-[-0.02em] lg:text-[18px]">{label}</h2>{aside && <span className="shrink-0 text-[13px] tabular-nums text-subtle">{aside}</span>}</div>
       {children}
     </section>
   );
@@ -55,6 +55,24 @@ export function Level({ l, className = "" }: { l: Lvl; className?: string }) {
 }
 export function Num({ v, u, k }: { v: ReactNode; u?: string; k: string }) {
   return <div className="min-w-0"><dt className="text-[12px] text-muted">{k}</dt><dd className="font-mono text-[22px] font-medium leading-tight tabular-nums">{v}{u && <span className="ml-1 text-[12px] text-subtle">{u}</span>}</dd></div>;
+}
+/** Indonesian number: 4,9 · 1.250 */
+export const nf = (x: number | null | undefined, d = 1) => (x == null ? "—" : x.toLocaleString("id-ID", { maximumFractionDigits: d }));
+/** Compact telemetry chip: scannable in one glance (label + tabular value). */
+export function Chip({ children, tone = "" }: { children: ReactNode; tone?: string }) {
+  return <span className={"inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-md bg-raised px-2 text-[13px] tabular-nums text-ink " + tone}>{children}</span>;
+}
+/** Structured telemetry for a monitored area (used by /alerts and /official). */
+export function AreaChips({ a }: { a: Area }) {
+  const types = Object.entries(a.types || {});
+  return (
+    <span className="mt-2 flex flex-wrap gap-1.5" data-testid="area-chips">
+      {types.length > 0 && types.map(([k, v]) => <Chip key={k}>{TYPE_LABEL[k] || k}<span className="text-muted">· {v} laporan</span></Chip>)}
+      {a.community_48h > 0 && <Chip>Warga<span className="text-muted">· {a.community_48h}</span></Chip>}
+      {a.rain_past24_mm != null && <Chip><span className="text-muted">Hujan</span>{nf(a.rain_past24_mm)} → {nf(a.rain_next24_mm)} mm</Chip>}
+      {a.river_pct != null && <Chip tone={a.river_pct >= 85 ? "bg-alert/10 text-alert-ink" : ""}><span className={a.river_pct >= 85 ? "" : "text-muted"}>Debit</span>P{a.river_pct}</Chip>}
+    </span>
+  );
 }
 export const btn = "motion press inline-flex h-11 items-center justify-center gap-2 rounded-md px-4 text-[14px] font-medium disabled:opacity-50";
 export const btnPri = btn + " bg-ink text-surface hover:bg-ink/90";

@@ -1,4 +1,4 @@
-// MitiGaze v3.1 — preventive structural mitigation profile. Every recommendation cites the live metric that triggered it.
+// MitiGaze v3.2 — preventive structural mitigation profile. Every recommendation cites the live metric that triggered it.
 import { Env, haversine, fetchJson } from "./core";
 import { cached, quakesV2, floodsV2 } from "./live";
 const iso = (t: number) => new Date(t).toISOString();
@@ -34,28 +34,39 @@ export async function mitigationProfile(env: Env, ctx: ExecutionContext, lat: nu
     rain = { past3d_mm: past3, next7d_mm: sum7, peak_day: peakDay.t, peak_day_mm: +(peakDay.mm || 0).toFixed(1), peak_hour: peakH?.t || null, peak_hour_mm: peakH ? +peakH.mm.toFixed(1) : null, peak_hour_in_h: peakH ? Math.max(0, Math.round((Date.parse(peakH.t + ":00+07:00") - Date.now()) / 3600_000)) : null, fetched_at: iso(O.at) }; }
   const qs = ((QQ?.data || []) as any[]).map((x) => ({ ...x, km: Math.round(haversine(lat, lon, x.lat, x.lon) / 1000) })).filter((x) => x.km <= 200 && x.magnitude >= 5);
   const pb = ((PP?.data?.reports?.features || []) as any[]).filter((f) => haversine(lat, lon, f.geometry.coordinates[1], f.geometry.coordinates[0]) < 15000);
-  const recs: { key: string; title: string; action: string; evidence: string; priority: string }[] = [];
-  if (hydro && (hydro.high_flow_days_year >= 15 || hydro.peak7_percentile >= 90 || hydro.recent90_above_p90 >= 2 * Math.max(1, hydro.recent90_expected)))
-    recs.push({ key: "river", title: "Normalisasi dan pengerukan sedimen sungai, penguatan tanggul bantaran", action: "Keruk sedimen dan buka penyempitan alur di hulu-hilir titik ini sebelum puncak debit, perkuat tanggul dan tandai batas aman bantaran.", priority: hydro.peak7_percentile >= 90 ? "segera" : "terjadwal",
-      evidence: "GloFAS: debit > 2× median (" + (2 * hydro.median_m3s).toFixed(1) + " m³/s) terjadi " + hydro.high_flow_days_year + " hari dalam " + hydro.days_analyzed + " hari; " + hydro.recent90_above_p90 + " hari > P90 dalam 90 hari terakhir (normal ±" + hydro.recent90_expected + "); puncak 7 hari " + hydro.peak7_m3s + " m³/s (P" + hydro.peak7_percentile + ", " + hydro.peak_to_mean + "× rata-rata) pada " + hydro.peak7_date });
-  if (elevation_m != null && elevation_m < 25 && rain && (rain.next7d_mm >= 40 || rain.peak_day_mm >= 20))
-    recs.push({ key: "drainage", title: "Pembaruan siring, drainase tepi jalan, dan gorong-gorong", action: "Bersihkan dan perlebar saluran tepi jalan serta gorong-gorong di titik rendah; siapkan pompa portabel untuk genangan.", priority: rain.peak_day_mm >= 50 ? "segera" : "terjadwal",
-      evidence: "DEM " + elevation_m + " m dpl; Open-Meteo: " + rain.next7d_mm + " mm 7 hari ke depan, puncak " + rain.peak_day_mm + " mm pada " + rain.peak_day });
-  if (elevation_m != null && elevation_m < 25 && hydro && hydro.high_flow_days_year >= 20)
-    recs.push({ key: "retention", title: "Kolam retensi atau embung penampung limpasan", action: "Rencanakan kolam retensi di lahan rendah dekat alur untuk memangkas puncak banjir berulang.", priority: "jangka menengah",
-      evidence: "DEM " + elevation_m + " m dpl; debit > 2× median " + hydro.high_flow_days_year + " hari dalam setahun (maks " + hydro.year_max_m3s + " m³/s)" });
-  if (elevation_m != null && elevation_m >= 150 && rain && (rain.next7d_mm >= 50 || rain.peak_day_mm >= 30 || rain.past3d_mm >= 50))
-    recs.push({ key: "slope", title: "Stabilisasi lereng dan saluran pengalih limpasan", action: "Periksa retakan tebing, buat saluran pengalih di atas lereng, dan pasang bronjong atau vegetasi penguat di titik curam.", priority: rain.peak_day_mm >= 50 ? "segera" : "terjadwal",
-      evidence: "DEM " + elevation_m + " m dpl; hujan 3 hari terakhir " + rain.past3d_mm + " mm, 7 hari ke depan " + rain.next7d_mm + " mm" });
+  // v3.2 calibrated triggers: only genuinely anomalous or recurrent high flow fires river works (tropical rivers sit above 2x median for months).
+  const n = (x: number, d = 1) => x.toLocaleString("id-ID", { maximumFractionDigits: d });
+  const day = (t: string) => new Date(t + (t.length <= 10 ? "T00:00:00+07:00" : "")).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "short" });
+  const dem = elevation_m != null ? "elevasi " + n(elevation_m, 0) + " m" : null;
+  const riverHot = !!hydro && (hydro.peak7_percentile >= 85 || hydro.recent90_above_p90 >= 12);
+  const heavyRain = !!rain && (rain.next7d_mm >= 40 || rain.peak_day_mm >= 20);
+  const veryHeavy = !!rain && (rain.next7d_mm >= 50 || rain.peak_day_mm >= 30 || rain.past3d_mm >= 50);
+  const floodPb = pb.filter((f) => /flood|banjir|genangan/i.test(String(f.properties?.disaster_type || "flood"))).length;
+  const slidePb = pb.filter((f) => /landslide|longsor/i.test(String(f.properties?.disaster_type || ""))).length;
+  const recs: { key: string; title: string; action: string; evidence: string; priority: string; metrics?: Record<string, unknown> }[] = [];
+  if (riverHot) recs.push({ key: "river", title: "Normalisasi & pengerukan bantaran sungai", priority: hydro.peak7_percentile >= 93 || hydro.recent90_above_p90 >= 18 ? "segera" : "terjadwal",
+    action: "Keruk sedimen dan buka penyempitan alur sebelum puncak debit; perkuat tanggul dan tandai batas aman bantaran.",
+    evidence: [hydro.peak7_percentile >= 85 ? "Debit puncak " + n(hydro.peak7_m3s) + " m³/s (P" + hydro.peak7_percentile + ") " + day(hydro.peak7_date) : "Debit di atas P90 " + hydro.recent90_above_p90 + " hari dalam 90 hari", dem].filter(Boolean).join(" · "),
+    metrics: { peak7_m3s: hydro.peak7_m3s, peak7_percentile: hydro.peak7_percentile, days_above_p90_90d: hydro.recent90_above_p90 } });
+  if (elevation_m != null && elevation_m < 30 && (heavyRain || floodPb > 0)) recs.push({ key: "drainage", title: "Pembuatan/pelebaran siring & drainase jalan", priority: (rain?.peak_day_mm ?? 0) >= 50 || floodPb >= 2 ? "segera" : "terjadwal",
+    action: "Bangun atau lebarkan siring tepi jalan dan gorong-gorong di titik rendah; pelebaran jalan wajib disertai saluran.",
+    evidence: [dem, heavyRain ? "hujan 7 hari " + n(rain.next7d_mm) + " mm, puncak " + n(rain.peak_day_mm) + " mm " + day(rain.peak_day) : null, floodPb ? floodPb + " laporan banjir ≤15 km" : null].filter(Boolean).join(" · ") });
+  if (elevation_m != null && elevation_m < 30 && hydro && (hydro.recent90_above_p90 >= 12 || hydro.high_flow_days_p95 >= 25)) recs.push({ key: "retention", title: "Kolam retensi atau embung penampung limpasan", priority: "jangka menengah",
+    action: "Siapkan kolam retensi di lahan rendah dekat alur untuk memangkas puncak banjir berulang.",
+    evidence: [dem, "debit > P95 " + hydro.high_flow_days_p95 + " hari/tahun", "maks " + n(hydro.year_max_m3s) + " m³/s"].filter(Boolean).join(" · ") });
+  if (elevation_m != null && elevation_m >= 120 && (veryHeavy || slidePb > 0)) recs.push({ key: "slope", title: "Stabilisasi lereng & saluran pengalih limpasan", priority: (rain?.peak_day_mm ?? 0) >= 50 || slidePb > 0 ? "segera" : "terjadwal",
+    action: "Periksa retakan tebing, buat saluran pengalih di atas lereng, pasang bronjong atau vegetasi penguat di titik curam.",
+    evidence: [dem, rain ? "hujan 3 hari lalu " + n(rain.past3d_mm) + " mm, 7 hari ke depan " + n(rain.next7d_mm) + " mm" : null, slidePb ? slidePb + " laporan longsor ≤15 km" : null].filter(Boolean).join(" · ") });
   if (qs.length) { const q = qs.sort((a, b) => b.magnitude - a.magnitude)[0];
-    recs.push({ key: "evac", title: "Audit jalur evakuasi dan titik kumpul terbuka", action: "Pastikan jalur evakuasi bebas hambatan, tetapkan titik kumpul terbuka, dan cek bangunan publik pascagempa.", priority: "segera",
-      evidence: "BMKG: M" + q.magnitude + " " + q.km + " km dari titik, " + String(q.occurred_at).slice(0, 16).replace("T", " ") }); }
-  if (pb.length >= 2) recs.push({ key: "history", title: "Pemetaan titik genangan berulang untuk perbaikan saluran", action: "Gunakan laporan warga sebagai daftar prioritas perbaikan saluran dan peninggian jalan.", priority: "terjadwal", evidence: "PetaBencana: " + pb.length + " laporan ≤15 km dalam 7 hari" });
-  const window = rain?.peak_hour && rain.peak_hour_mm >= 2 ? "Puncak hujan " + rain.peak_hour_mm + " mm/jam sekitar " + rain.peak_hour.slice(11, 16) + " WIB (" + rain.peak_hour_in_h + " jam lagi)" : null;
-  const wnd2 = hydro && hydro.peak7_percentile >= 80 ? "puncak debit P" + hydro.peak7_percentile + " pada " + hydro.peak7_date : null;
+    recs.push({ key: "evac", title: "Audit jalur evakuasi & titik kumpul", priority: q.magnitude >= 6 || q.km <= 100 ? "segera" : "terjadwal",
+      action: "Pastikan jalur evakuasi bebas hambatan, tetapkan titik kumpul terbuka, cek bangunan publik pascagempa.",
+      evidence: "Gempa M" + n(q.magnitude) + " BMKG · " + q.km + " km · " + new Date(q.occurred_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace(/\./g, ":") + " WIB" }); }
+  if (pb.length >= 2 && !recs.some((r) => r.key === "drainage")) recs.push({ key: "history", title: "Petakan titik genangan berulang", action: "Jadikan laporan warga daftar prioritas perbaikan saluran dan peninggian jalan.", priority: "terjadwal", evidence: pb.length + " laporan PetaBencana ≤15 km · 7 hari" });
+  const window = rain?.peak_hour && rain.peak_hour_mm >= 2 ? "Hujan puncak " + n(rain.peak_hour_mm) + " mm/jam ~" + rain.peak_hour.slice(11, 16) + " WIB (" + rain.peak_hour_in_h + " jam lagi)" : null;
+  const wnd2 = hydro && hydro.peak7_percentile >= 80 ? "debit puncak P" + hydro.peak7_percentile + " " + day(hydro.peak7_date) : null;
   return { elevation_m, elevation_source: "Open-Meteo Elevation (Copernicus DEM GLO-90)",
-    hydro_pattern: hydro ? { ...hydro, summary: "Lonjakan debit > 2× median terjadi " + hydro.high_flow_days_year + " hari dalam setahun terakhir; " + hydro.recent90_above_p90 + " hari > P90 dalam 90 hari; puncak 7 hari " + hydro.peak_to_mean + "× rata-rata (P" + hydro.peak7_percentile + ")" } : null,
+    hydro_pattern: hydro ? { ...hydro, summary: "Puncak 7 hari " + n(hydro.peak7_m3s) + " m³/s (P" + hydro.peak7_percentile + ", " + n(hydro.peak_to_mean) + "× rata-rata) · " + hydro.recent90_above_p90 + " hari di atas P90 dalam 90 hari" } : null,
     rain_pattern: rain, pre_event_window: [window, wnd2].filter(Boolean).join(" · ") || "Tidak ada puncak hujan/debit signifikan 72 jam ke depan",
     structural_recommendations: recs.slice(0, 4), nearby_quakes_m5: qs.length, petabencana_15km_7d: pb.length, computed_at: iso(Date.now()),
-    method: "Aturan transparan: debit >2× median ≥15 hari/tahun, puncak 7 hari ≥P90, atau hari >P90 dalam 90 hari ≥2× normal → normalisasi sungai; DEM <25 m + hujan 7 hari ≥40 mm → drainase; DEM ≥150 m + hujan lebat → stabilisasi lereng; gempa M5+ ≤200 km → audit evakuasi." };
+    method: "Aturan transparan v3.2: debit puncak 7 hari ≥P85 atau ≥12 hari di atas P90 dalam 90 hari → normalisasi sungai; DEM <30 m + hujan 7 hari ≥40 mm / puncak ≥20 mm / laporan banjir → siring & drainase jalan; DEM ≥120 m + hujan lebat / laporan longsor → stabilisasi lereng; gempa M5+ ≤200 km → audit evakuasi." };
 }

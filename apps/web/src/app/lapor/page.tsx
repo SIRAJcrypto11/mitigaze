@@ -1,13 +1,14 @@
 "use client";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
-import { LocateFixed, Loader2, CloudOff } from "lucide-react";
+import { LocateFixed, Loader2, CloudOff, Waves, Droplets, Mountain, Activity, TreePine, Construction, CircleHelp, CheckCircle2, type LucideIcon } from "lucide-react";
 import { API_ORIGIN } from "@/lib/api";
 import { enqueue, listQueued, flushQueue } from "@/lib/offlineQueue";
 import { j, wib, ago, PageHead, Sec, CrossView, TYPE_LABEL, btnPri, btnSec, field, type Rep } from "@/lib/v3";
 
 const PinPicker = dynamic(() => import("@/components/PinPicker"), { ssr: false, loading: () => <div className="skel h-56 w-full" /> });
 const TYPES = ["banjir", "genangan", "longsor", "gempa", "pohon_tumbang", "jalan_putus", "lainnya"];
+const TYPE_ICON: Record<string, LucideIcon> = { banjir: Waves, genangan: Droplets, longsor: Mountain, gempa: Activity, pohon_tumbang: TreePine, jalan_putus: Construction, lainnya: CircleHelp };
 type Feed = { id: string; geometry: { coordinates: [number, number] }; properties: { type: string; depth_cm: number | null; text: string | null; created_at: string; status?: string; verdict?: string | null } };
 const STATUS: Record<string, string> = { pending: "menunggu verifikasi", field_confirmed: "dikonfirmasi relawan", verified: "terverifikasi", flagged: "ditandai petugas", resolved: "selesai" };
 const mine = (): string[] => { try { return JSON.parse(localStorage.getItem("mg:myreports") || "[]"); } catch { return []; } };
@@ -49,18 +50,18 @@ export default function LaporPage() {
       <PageHead kicker="Lapor" title="Laporkan kondisi" sub="Tanpa akun dan tanpa nama. Setiap laporan dicek otomatis terhadap lintasan Sentinel, hujan, dan laporan sekitar, lalu ditinjau petugas." />
       <div className="mt-6 gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
         <div className="space-y-6">
-          <Sec label="1 · Lokasi">
+          <Sec label="1. Pilih lokasi">
             <div className="mt-3"><PinPicker pos={pos} onPick={setPos} /></div>
             <div className="mt-2 flex items-center gap-3">
               <button onClick={gps} className={btnSec}>{locating ? <Loader2 className="size-4 animate-spin" /> : <LocateFixed className="size-4" strokeWidth={1.75} />}Pakai GPS</button>
               <span className="min-w-0 font-mono text-[13px] tabular-nums text-muted" data-testid="coords">{pos ? pos.lat.toFixed(5) + ", " + pos.lon.toFixed(5) : "Ketuk peta untuk menaruh pin"}</span>
             </div>
           </Sec>
-          <Sec label="2 · Kejadian">
-            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Jenis kejadian">{TYPES.map((k) => <button key={k} role="radio" aria-checked={type === k} onClick={() => setType(k)} className={"motion h-12 rounded-md text-[14px] " + (type === k ? "bg-ink font-medium text-surface" : "bg-surface text-ink ring-1 ring-inset ring-line hover:bg-raised")}>{TYPE_LABEL[k]}</button>)}</div>
+          <Sec label="2. Jenis kejadian">
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Jenis kejadian">{TYPES.map((k) => { const I = TYPE_ICON[k]; const on = type === k; return <button key={k} role="radio" aria-checked={on} onClick={() => setType(k)} data-testid="type-tile" className={"motion press flex min-h-[52px] items-center gap-2.5 rounded-xl px-3 text-left text-[15px] " + (on ? "bg-accent/10 font-medium text-ink ring-2 ring-inset ring-accent" : "bg-surface text-ink ring-1 ring-inset ring-line hover:bg-raised")}><I className={"size-5 shrink-0 " + (on ? "text-accent" : "text-muted")} strokeWidth={1.75} /><span className="min-w-0 leading-tight">{TYPE_LABEL[k]}</span></button>; })}</div>
             <div className="mt-4 grid gap-4 sm:grid-cols-[140px_1fr]">
-              <label className="block"><span className="text-[13px] font-medium">Kedalaman air</span><span className="relative mt-1.5 block"><input inputMode="numeric" aria-label="Kedalaman air dalam cm" value={depth} onChange={(e) => setDepth(e.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="0" className={field + " pr-10 font-mono"} /><span className="pointer-events-none absolute right-3 top-3 text-[13px] text-subtle">cm</span></span></label>
-              <label className="block"><span className="text-[13px] font-medium">Keterangan <span className="font-normal text-subtle">opsional · {desc.length}/280</span></span>
+              <label className="block"><span className="text-[14px] font-medium">Kedalaman air</span><span className="relative mt-1.5 block"><input inputMode="numeric" aria-label="Kedalaman air dalam cm" value={depth} onChange={(e) => setDepth(e.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="0" className={field + " pr-10 font-mono"} /><span className="pointer-events-none absolute right-3 top-3 text-[13px] text-subtle">cm</span></span></label>
+              <label className="block"><span className="text-[14px] font-medium">Keterangan <span className="font-normal text-subtle">opsional · {desc.length}/280</span></span>
                 <textarea value={desc} onChange={(e) => setDesc(e.target.value.slice(0, 280))} rows={2} placeholder="Air masuk jalan depan pasar, motor tidak bisa lewat" className={field + " mt-1.5 h-auto py-2"} /></label>
             </div>
           </Sec>
@@ -68,9 +69,9 @@ export default function LaporPage() {
           {queuedMsg && <p role="status" className="flex items-center gap-2 text-[14px] text-warn-ink" data-testid="queued-msg"><CloudOff className="size-4" />{queuedMsg}</p>}
           <button onClick={submit} disabled={busy} className={btnPri + " h-12 w-full"} data-testid="submit">{busy && <Loader2 className="size-4 animate-spin" />}{busy ? "Mengirim dan mengecek data satelit" : "Kirim laporan"}</button>
           {done && (
-            <div role="status" className="border-l-[3px] border-ok pl-3" data-testid="report-done">
-              <p className="text-[15px] font-semibold">Laporan diterima · {wib(done.created_at)}</p>
-              <p className="text-[13px] text-muted">ID <span className="font-mono">{done.id.slice(0, 8)}</span> · status {done.status_label.toLowerCase()} · tampil di peta dan antrean petugas.</p>
+            <div role="status" className="card p-4" data-testid="report-done">
+              <p className="flex items-center gap-2 text-[16px] font-semibold"><CheckCircle2 className="size-5 text-ok-ink" />Laporan diterima · {wib(done.created_at)}</p>
+              <p className="mt-1 text-[14px] text-muted">ID <span className="font-mono">{done.id.slice(0, 8)}</span> · status {done.status_label.toLowerCase()} · tampil di peta dan antrean petugas.</p>
               {done.crosscheck && <div className="mt-2"><CrossView c={done.crosscheck} /></div>}
             </div>
           )}

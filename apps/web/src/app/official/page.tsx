@@ -1,11 +1,12 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { RefreshCw, Loader2, Satellite } from "lucide-react";
 import { useApp, RANK } from "@/lib/store";
 import { Publish } from "@/components/PublishAlert";
 import { ProactiveRunLog } from "@/lib/proactive";
-import { j, wib, ago, PageHead, Sec, Level, LV_RULE, CrossView, TYPE_LABEL, ROLE_LABEL, btnPri, btnSec, type Rep, type Hazards, type Brief, type Cross } from "@/lib/v3";
+import { j, wib, ago, PageHead, Sec, Level, LV_DOT, AreaChips, CrossView, TYPE_LABEL, ROLE_LABEL, btnPri, btnSec, type Rep, type Hazards, type Brief, type Cross } from "@/lib/v3";
 
 interface Health { status: string; checks: { name: string; ok: boolean; latency_ms: number; detail?: unknown; error?: string }[]; time: string }
 interface Audit { id: string; role: string; role_label: string; action: string; target: string; details: Record<string, unknown> | null; created_at: string; display_name: string | null }
@@ -39,12 +40,14 @@ function Ops({ role, name }: { role: string; name: string | null }) {
     if (adm) j<Overview>("/api/v3/admin/overview").then(setOv).catch(() => undefined);
   }, [loadReps, loadAudit, adm]);
   useEffect(() => { loadAll(); const t = setInterval(loadAll, 60_000); return () => clearInterval(t); }, [loadAll]);
+  const router = useRouter();
+  const showArea = (a: { lat: number; lon: number }) => { localStorage.setItem("mg:pt", JSON.stringify({ lat: a.lat, lon: a.lon })); router.push("/"); };
   const open = (counts.pending || 0) + (counts.field_confirmed || 0) + (counts.flagged || 0);
 
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pb-8 pt-4 lg:px-8 lg:pt-8">
       <PageHead kicker={"Ruang operasi · " + ROLE_LABEL[role]} title="Ruang operasi" sub={(name || ROLE_LABEL[role]) + ". Laporan warga, area aktif, kesehatan sumber data, dan jejak audit dalam satu layar."}
-        aside={<div className="flex items-center gap-2"><Link href="/updates" className="h-11 px-2 text-[13px] leading-[44px] text-muted underline underline-offset-4">Pembaruan v3.1</Link><button onClick={loadAll} className={btnSec} aria-label="Muat ulang"><RefreshCw className="size-4" />Muat ulang</button></div>} />
+        aside={<div className="flex items-center gap-2"><Link href="/updates" className="h-11 px-2 text-[13px] leading-[44px] text-muted underline underline-offset-4">Pembaruan v3.2</Link><button onClick={loadAll} className={btnSec} aria-label="Muat ulang"><RefreshCw className="size-4" />Muat ulang</button></div>} />
       <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-b border-line pb-5 sm:grid-cols-4 lg:grid-cols-6" data-testid="stats">
         <Tile k="Area Waspada+" v={hz ? hz.active.length : null} />
         <Tile k="Laporan terbuka" v={reps ? open : null} />
@@ -58,10 +61,10 @@ function Ops({ role, name }: { role: string; name: string | null }) {
           <Sec label="Briefing operasional AI" id="ai-briefing" aside={brief ? brief.mode + " · " + wib(brief.generated_at, false) : undefined}>
             {!brief ? <div className="skel mt-3 h-20" /> : (
               <div className="mt-3">
-                <p className="text-[17px] font-semibold leading-snug">{brief.headline}</p>
-                <ul className="mt-2 space-y-1 text-[14px] text-muted">{brief.focus.map((f) => <li key={f}>· {f}</li>)}</ul>
-                <p className="mt-3 font-mono text-[11px] uppercase tracking-[0.08em] text-subtle">Tindakan</p>
-                <ol className="mt-1 space-y-1 text-[14px]">{brief.actions.map((a, i) => <li key={a} className="flex gap-2"><span className="font-mono text-[12px] text-subtle">{i + 1}</span>{a}</li>)}</ol>
+                <p className="text-[18px] font-semibold leading-snug tracking-[-0.02em]">{brief.headline}</p>
+                <ul className="mt-2 space-y-1.5 text-[15px] leading-relaxed text-muted">{brief.focus.map((f) => <li key={f}>{f}</li>)}</ul>
+                <p className="mt-4 text-[14px] font-semibold">Tindakan</p>
+                <ol className="mt-1.5 space-y-1.5 text-[15px] leading-relaxed">{brief.actions.map((a, i) => <li key={a} className="flex gap-2.5"><span className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-raised text-[11px] tabular-nums">{i + 1}</span>{a}</li>)}</ol>
                 <p className="mt-2 text-[11px] text-subtle">Hanya dari data live (PetaBencana, Open-Meteo, GloFAS, BMKG). Tanpa data pribadi.</p>
               </div>
             )}
@@ -73,8 +76,10 @@ function Ops({ role, name }: { role: string; name: string | null }) {
               : <ul className="mt-1 divide-y divide-line">{reps.map((r) => <RepRow key={r.id} r={r} role={role} onDone={() => { loadReps(); loadAudit(); }} />)}</ul>}
           </Sec>
           <Sec label="Area aktif · Indonesia" id="national-monitor" aside={hz ? ago(hz.generated_at) : undefined}>
-            {!hz ? <div className="skel mt-3 h-24" /> : <ul className="mt-1 divide-y divide-line">{hz.active.slice(0, 10).map((a) => (
-              <li key={a.key} className={"flex items-start justify-between gap-3 border-l-[3px] py-2.5 pl-3 " + LV_RULE[a.level]}><span className="min-w-0"><span className="block text-[14px] font-medium">{a.name}</span><span className="block text-[12px] text-muted">{a.why.slice(0, 2).join(" · ")}</span></span><span className="shrink-0 text-right"><Level l={a.level} /><span className="block font-mono text-[12px] text-subtle">{a.score}/100</span></span></li>))}</ul>}
+            {!hz ? <div className="skel mt-3 h-24" /> : hz.active.length === 0 ? <p className="mt-3 text-[15px] text-muted">Tidak ada area Waspada ke atas saat ini.</p> : <ul className="mt-1 divide-y divide-line">{hz.active.slice(0, 10).map((a) => (
+              <li key={a.key}><button onClick={() => showArea(a)} data-testid="ops-area-row" className="motion -mx-2 flex w-[calc(100%+16px)] items-start justify-between gap-3 rounded-lg px-2 py-3 text-left hover:bg-raised/70">
+                <span className="min-w-0"><span className="flex items-center gap-2 text-[16px] font-semibold tracking-[-0.01em]"><span aria-hidden className={"size-2 shrink-0 rounded-full " + LV_DOT[a.level]} />{a.name}</span><AreaChips a={a} /></span>
+                <span className="shrink-0 text-right"><Level l={a.level} /><span className="block text-[13px] tabular-nums text-subtle">{a.score}/100</span></span></button></li>))}</ul>}
           </Sec>
         </div>
         <div className="space-y-8">
@@ -103,7 +108,7 @@ function Ops({ role, name }: { role: string; name: string | null }) {
   );
 }
 
-function Tile({ k, v }: { k: string; v: number | string | null }) { return <div><dt className="text-[12px] text-muted">{k}</dt><dd className="font-mono text-[24px] font-medium leading-tight tabular-nums">{v === null ? <span className="skel inline-block h-6 w-10" /> : v}</dd></div>; }
+function Tile({ k, v }: { k: string; v: number | string | null }) { return <div><dt className="text-[13px] text-muted">{k}</dt><dd className="mt-0.5 text-[26px] font-semibold leading-tight tracking-[-0.02em] tabular-nums">{v === null ? <span className="skel inline-block h-6 w-10" /> : v}</dd></div>; }
 
 function RepRow({ r, role, onDone }: { r: Rep; role: string; onDone: () => void }) {
   const { toast } = useApp(); const rk = RANK[role as keyof typeof RANK];

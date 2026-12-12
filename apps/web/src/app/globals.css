@@ -110,8 +110,9 @@ html[data-theme="dark"] {
 }
 
 html, body { background: var(--canvas); color: var(--ink); }
-body { font-family: var(--font-sans); font-size: 16px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
-h1, h2, h3 { line-height: 1.2; }
+body { font-family: var(--font-sans); font-size: 16px; line-height: 1.55; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+h1, h2, h3 { line-height: 1.2; text-wrap: balance; }
+p { text-wrap: pretty; }
 .num { font-variant-numeric: tabular-nums; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 ::selection { background: var(--accent); color: var(--accent-ink); }
@@ -146,3 +147,6 @@ html { caret-color: var(--accent); scrollbar-color: var(--line) transparent; }
   .sheet.sheet-open { transform: translate3d(0, 0, 0); }
 }
 .sheet-scroll { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+
+/* v3.2 surfaces: one depth system for content cards (hairline ring, no side stripes) */
+.card { background: var(--surface); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); }

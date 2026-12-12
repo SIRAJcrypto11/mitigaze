@@ -65,7 +65,7 @@ export async function hazards(env: Env, ctx: ExecutionContext) {
       const why: string[] = [];
       if (a.n) why.push(a.n + " laporan PetaBencana 48 jam (" + Object.entries(a.types).map(([k, v]) => (TYPE_LABEL[k] || k) + " " + v).join(", ") + ")");
       if (commN) why.push(commN + " laporan warga MitiGaze");
-      if (t.past24 != null) why.push("hujan " + t.past24 + " mm 24 jam terakhir, " + t.next24 + " mm 24 jam ke depan");
+      if (t.past24 != null) why.push("hujan " + String(t.past24).replace(".", ",") + " → " + String(t.next24).replace(".", ",") + " mm (24 jam lalu → 24 jam ke depan)");
       if (t.river_pct != null) why.push("debit sungai persentil " + t.river_pct);
       return { key: a.key, name: a.name, lat: +a.lat.toFixed(4), lon: +a.lon.toFixed(4), level: LV[lvl], level_num: lvl, label: LVL_LABEL[LV[lvl]], score: Math.round(s * 100), trend, since: next[a.key].since, deescalated: next[a.key].d,
         reports_48h: a.n, community_48h: commN, types: a.types, latest_report: a.latest, samples: a.samples, rain_past24_mm: t.past24, rain_next24_mm: t.next24, rain_next6_mm: t.next6, river_pct: t.river_pct, river_peak_m3s: t.river_peak_m3s, why, source: a.source };
