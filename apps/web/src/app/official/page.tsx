@@ -48,7 +48,7 @@ function Ops({ role, name }: { role: string; name: string | null }) {
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pb-8 pt-4 lg:px-8 lg:pt-8">
       <PageHead kicker={"Ruang operasi · " + ROLE_LABEL[role]} title="Ruang operasi" sub={(name || ROLE_LABEL[role]) + ". Laporan warga, area aktif, kesehatan sumber data, dan jejak audit dalam satu layar."}
-        aside={<div className="flex items-center gap-2"><Link href="/updates" className="h-11 px-2 text-[13px] leading-[44px] text-muted underline underline-offset-4">Pembaruan v3.7</Link><button onClick={loadAll} className={btnSec} aria-label="Muat ulang"><RefreshCw className="size-4" />Muat ulang</button></div>} />
+        aside={<div className="flex items-center gap-2"><Link href="/updates" className="h-11 px-2 text-[13px] leading-[44px] text-muted underline underline-offset-4">Pembaruan v4.0</Link><button onClick={loadAll} className={btnSec} aria-label="Muat ulang"><RefreshCw className="size-4" />Muat ulang</button></div>} />
       <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-b border-line pb-5 sm:grid-cols-4 lg:grid-cols-6" data-testid="stats">
         <Tile k="Area Waspada+" v={hz ? hz.active.length : null} />
         <Tile k="Laporan terbuka" v={reps ? open : null} />

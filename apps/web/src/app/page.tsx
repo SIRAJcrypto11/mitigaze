@@ -10,6 +10,7 @@ import { BrandMark } from "@/components/BrandMark";
 import { ProactiveChip } from "@/lib/proactive";
 import { PhotoBadge } from "@/lib/photo";
 import { openAbout } from "@/components/About";
+import { HydroPreview } from "@/components/HydroFusion";
 
 const LiveMap = dynamic(() => import("@/components/LiveMap").then((m) => m.LiveMap), { ssr: false });
 const SW = 1.5;
@@ -42,7 +43,8 @@ const BASEMAPS: { k: Basemap; label: string; note: string }[] = [
 
 export default function PetaPage() {
   const [basemap, setBasemap] = useState<Basemap>("terang");
-  const [ov, setOv] = useState<Record<Overlay, boolean>>({ radar: true, sentinel: true, quakes: true, floods: true, reports: true });
+  const [ov, setOv] = useState<Record<Overlay, boolean>>({ radar: true, sentinel: true, quakes: true, floods: true, reports: true, rivers: true });
+  const [rivers, setRivers] = useState<FC>(); const [riversMeta, setRiversMeta] = useState<{ state: "zoom" | "loading" | "ok" | "busy"; n: number; zoom: number }>({ state: "zoom", n: 0, zoom: 9 }); const riverKey = useRef("");
   const [pt, setPt] = useState<{ lat: number; lon: number }>(DEFAULT);
   const [view, setView] = useState<{ center: [number, number]; zoom: number; key: number }>({ center: [DEFAULT.lon, DEFAULT.lat], zoom: 9, key: 0 });
   const [info, setInfo] = useState<Point | null>(null); const [infoErr, setInfoErr] = useState<string | null>(null); const [infoLoading, setInfoLoading] = useState(true);
@@ -58,10 +60,12 @@ export default function PetaPage() {
   useEffect(() => { try { const s = JSON.parse(localStorage.getItem("mg:pt") || "null"); if (s?.lat) { setPt(s); setView({ center: [s.lon, s.lat], zoom: 9, key: 0 }); } const b = localStorage.getItem("mg:basemap") as Basemap | null; if (b) setBasemap(b); } catch {} }, []);
   useEffect(() => { localStorage.setItem("mg:basemap", basemap); }, [basemap]);
 
+  const pointSeq = useRef(0);
   const loadPoint = useCallback(async (p: { lat: number; lon: number }) => {
+    const seq = ++pointSeq.current; // drop stale responses (a slower earlier request must never overwrite the newer point)
     setInfoLoading(true); setInfoErr(null);
-    try { setInfo(await get<Point>("/api/v2/point?lat=" + p.lat.toFixed(4) + "&lon=" + p.lon.toFixed(4))); }
-    catch { setInfoErr("Data live untuk titik ini belum bisa dimuat. Coba lagi sebentar."); } finally { setInfoLoading(false); }
+    try { const d = await get<Point>("/api/v2/point?lat=" + p.lat.toFixed(4) + "&lon=" + p.lon.toFixed(4)); if (seq === pointSeq.current) setInfo(d); }
+    catch { if (seq === pointSeq.current) setInfoErr("Data live untuk titik ini belum bisa dimuat. Coba lagi sebentar."); } finally { if (seq === pointSeq.current) setInfoLoading(false); }
   }, []);
   useEffect(() => { loadPoint(pt); localStorage.setItem("mg:pt", JSON.stringify(pt)); const t = setInterval(() => loadPoint(pt), 5 * 60_000); return () => clearInterval(t); }, [pt, loadPoint]);
 
@@ -79,6 +83,16 @@ export default function PetaPage() {
     const r = b.map((x, i) => (i < 2 ? Math.floor(x / 2) * 2 : Math.ceil(x / 2) * 2)); const key = r.join(",");
     if (key === bboxRef.current) return; bboxRef.current = key;
     get<FC>("/api/v2/sentinel?bbox=" + key).then(setSentinel).catch(() => undefined);
+  }, []);
+  const onSettle = useCallback((b: [number, number, number, number], zoom: number) => {
+    if (zoom < 11) { setRiversMeta((m) => ({ ...m, state: m.n ? m.state : "zoom", zoom })); return; }
+    // snap to a 0.05° grid (max 0.35° span, centred on the view) so nearby viewports share the 12 h edge cache
+    const cy = (b[1] + b[3]) / 2, cx = (b[0] + b[2]) / 2, hy = Math.min((b[3] - b[1]) / 2, 0.17), hx = Math.min((b[2] - b[0]) / 2, 0.17);
+    const fl = (x: number) => (Math.floor(x / 0.05) * 0.05).toFixed(2), ce = (x: number) => (Math.ceil(x / 0.05) * 0.05).toFixed(2);
+    const key = [fl(cy - hy), fl(cx - hx), ce(cy + hy), ce(cx + hx)].join(",");
+    if (key === riverKey.current) return; riverKey.current = key; setRiversMeta((m) => ({ ...m, state: m.n ? m.state : "loading", zoom }));
+    get<FC & { source?: string }>("/api/v4/rivers?bbox=" + key).then((d) => { if (riverKey.current !== key) return; const busy = d.source === "overpass_busy"; if (!busy) setRivers(d); setRiversMeta({ state: busy ? "busy" : "ok", n: busy ? 0 : d.features.length, zoom }); if (busy) riverKey.current = ""; })
+      .catch(() => { setRiversMeta((m) => ({ ...m, state: "busy" })); riverKey.current = ""; });
   }, []);
   const onPick = useCallback((lon: number, lat: number) => { setPt({ lat, lon }); setSel(null); setMinimized(false); }, []);
   const onFeature = useCallback((f: Picked | null) => { setSel(f); if (f) { setExpanded(false); setMinimized(false); setLayersOpen(false); } }, []);
@@ -102,12 +116,13 @@ export default function PetaPage() {
     { k: "quakes", label: "Gempa BMKG", note: counts.quakes + " kejadian terbaru" },
     { k: "floods", label: "Genangan PetaBencana", note: counts.floods ? counts.floods + " area aktif" : "0 area aktif saat ini" },
     { k: "reports", label: "Laporan warga", note: counts.reports + " laporan 7 hari" },
+    { k: "rivers", label: "Aliran sungai & bantaran", note: riversMeta.zoom < 11 && riversMeta.state === "zoom" ? "Perbesar peta (zoom ≥ 11) · OpenStreetMap" : riversMeta.state === "loading" ? "Memuat alur sungai OpenStreetMap…" : riversMeta.state === "busy" ? "Overpass sibuk · cadangan OpenFreeMap (OSM)" : riversMeta.n + " alur sungai · OSM Hydrography" },
   ];
 
   const lvl: Lvl = info?.risk.level ?? "normal";
   return (
     <div className="fixed inset-0 overflow-hidden lg:left-56">
-      <LiveMap basemap={basemap} overlays={ov} radarPath={radar?.path ?? null} radarHost={radar?.host ?? ""} quakes={quakeFC} sentinel={sentinel} floods={floods} reports={reportsFC}
+      <LiveMap basemap={basemap} overlays={ov} radarPath={radar?.path ?? null} radarHost={radar?.host ?? ""} quakes={quakeFC} sentinel={sentinel} floods={floods} reports={reportsFC} rivers={rivers} riversFallback={riversMeta.state === "busy"} onSettle={onSettle}
         point={point} center={view.center} zoom={view.zoom} flyKey={view.key} onPick={onPick} onFeature={onFeature} onBounds={onBounds} />
 
       {/* top bar */}
@@ -246,6 +261,7 @@ function Details({ info, tab, quakes, quakeAt, onQuake }: { info: Point; tab: Ta
       {tab === "ringkas" && <section>
         <H t="Langkah yang disarankan" s="analisis otomatis" />
         <ul className="mt-2 space-y-2 text-[15px] leading-relaxed">{info.ai.actions.slice(0, 2).map((a) => <li key={a} className="flex gap-2.5"><span className="mt-2.5 size-1.5 shrink-0 rounded-full bg-accent" />{a}</li>)}</ul>
+        <HydroPreview lat={info.location.lat} lon={info.location.lon} />
         {info.mitigation_profile && <MitigationBlock m={info.mitigation_profile} />}
         <p className="mt-3 text-[12px] text-muted">Sumber: {info.risk.factors.length} faktor live · skor dihitung {wib(info.risk.computed_at)}. Buka tab Cuaca & skor untuk rincian.</p>
       </section>}

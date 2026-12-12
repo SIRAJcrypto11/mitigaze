@@ -7,6 +7,7 @@ import { shim, storeStub } from "./db";
 import { proactiveFeed, proactiveStatus } from "./proactive";
 import { quakesV2, floodsV2, sentinelV2, searchV2, pointV2, listReportsV2, purgeSynthetic } from "./live";
 import { RANK, ROLE_LABEL, hazards, briefing, crosscheck, repV3, triage, timeline, audit as audit3, auditList, migrate, migrate33, migrate34 } from "./ops";
+import { riversV4, hydroFusion } from "./hydro";
 import { verifyPhoto, decodeDataUrl, ORIGINAL_HEAD_MAX, PHOTO_MAX_DATAURL } from "./photo_verify";
 export { MitiStore } from "./db";
 
@@ -538,7 +539,7 @@ on("POST", "/api/v3/auth/google", async ({ env, req, body }) => {
 });
 
 // ---------- v3.5 external integration (public, read-only, CORS *) ----------
-const PUBLIC_API = new Set(["/api/v3/export/geojson", "/api/v3/proactive/advisories", "/api/v2/risk", "/health/deep", "/api/v1/ai/probe"]);
+const PUBLIC_API = new Set(["/api/v4/rivers", "/api/v4/hydro-fusion", "/api/v3/export/geojson", "/api/v3/proactive/advisories", "/api/v2/risk", "/health/deep", "/api/v1/ai/probe"]);
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
 on("GET", "/api/v3/export/geojson", async ({ env, ctx }) => {
   await migrate(env); await migrate33(env); await migrate34(env);
@@ -565,6 +566,12 @@ on("GET", "/api/v3/proactive/advisories", async ({ env }) => { const f = await p
 on("GET", "/api/v2/risk", async ({ env, ctx, url }) => { const lat = Number(url.searchParams.get("lat")), lon = Number(url.searchParams.get("lon"));
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new HttpError(422, "Parameter lat dan lon wajib, contoh ?lat=-6.2&lon=106.8");
   const pt: any = await pointV2(env, ctx, lat, lon); return { location: pt.location, risk: pt.risk, weather: pt.weather ?? null, river: pt.river ?? null, ai: pt.ai ? { headline: pt.ai.headline, actions: pt.ai.actions, mode: pt.ai.mode } : null, generated_at: now() }; });
+// ---------- v4.0 Hydro-Fusion Engine (public, read-only, CORS *) ----------
+on("GET", "/api/v4/rivers", async ({ env, ctx, url }) => riversV4(env, ctx, url.searchParams.get("bbox")));
+on("GET", "/api/v4/hydro-fusion", async ({ env, ctx, url }) => {
+  const d = await hydroFusion(env, ctx, Number(url.searchParams.get("lat")), Number(url.searchParams.get("lon")));
+  return new Response(JSON.stringify(d), { status: 200, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=120, s-maxage=600, stale-while-revalidate=1800" } });
+});
 const probeCache = { at: 0, v: null as any };
 on("GET", "/api/v1/ai/probe", async ({ env }) => {
   if (probeCache.v && Date.now() - probeCache.at < 60_000) return { ...probeCache.v, cached: true };

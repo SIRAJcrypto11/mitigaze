@@ -9,7 +9,8 @@ interface Status { last_run_at: string | null; next_run_at: string | null; alarm
 interface Living { heartbeat_at: string; sources: { key: string; label: string; state: string; last_sync: string | null }[]; latest_sentinel_scene: { id: string; acquired_at: string; platform: string | null } | null }
 interface Health { status: string; checks: { name: string; ok: boolean }[] }
 
-const VERSION = "v3.7";
+const VERSION = "v4.0";
+const V40_AT = process.env.NEXT_PUBLIC_V40_AT || "2026-12-12T11:40:00+07:00";
 const V37_AT = process.env.NEXT_PUBLIC_V37_AT || "2026-12-12T11:05:00+07:00";
 const V36_AT = process.env.NEXT_PUBLIC_V36_AT || "2026-12-12T11:10:00+07:00";
 const V35_AT = process.env.NEXT_PUBLIC_V35_AT || "2026-12-12T10:46:23+07:00";
@@ -22,7 +23,18 @@ type Tag = "AI Proaktif" | "Peta & Satelit" | "UX" | "Keamanan & Role" | "Data L
 const TAG_TONE: Record<Tag, string> = { "AI Proaktif": "text-accent", "Peta & Satelit": "text-info", UX: "text-ink", "Keamanan & Role": "text-alert-ink", "Data Live": "text-ok-ink" };
 interface Release { v: string; title: string; at: string; commit: string | null; tags: Tag[]; summary: string; changes: string[]; verified: string[] }
 const RELEASES: Release[] = [
-  { v: "v3.7", title: "Masuk dengan Akun SNISHOP.COM (SSO satelit app.snishop.com, PKCE S256)", at: V37_AT, commit: null, tags: ["Keamanan & Role"],
+  { v: "v4.0", title: "MitiGaze Hydro-Fusion Engine: layer aliran sungai & bantaran, analisis hujan hulu + kejenuhan tanah, dan timeline pra-banjir 48 jam", at: V40_AT, commit: null, tags: ["AI Proaktif", "Peta & Satelit", "Data Live"],
+    summary: "MitiGaze kini merangkai elevasi, hujan di hulu, kelembapan tanah, dan debit sungai menjadi satu perhitungan risiko pra-banjir per 3 jam untuk 48 jam ke depan. Warga dan BPBD bisa melihat dari arah mana air kiriman datang, seberapa jenuh tanah, dan kapan jendela puncak risiko tiba, sebelum air naik.",
+    changes: [
+      "Layer peta Aliran sungai & bantaran (aktif otomatis saat zoom ≥ 11): garis tengah sungai dan koridor bantaran dari OpenStreetMap Hydrography, lengkap dengan nama sungai, terlihat di peta Terang, Satelit, dan Sentinel-2.",
+      "Penentuan titik hulu sungguhan: elevasi titik ini dibandingkan 4 arah sejauh ±14 km (DEM Copernicus 90 m), titik tertinggi dipakai sebagai daerah tangkapan hulu.",
+      "Hydro-Fusion: hujan lokal 24 jam & 7 hari, hujan hulu 24 jam & 48 jam ke depan, kejenuhan tanah dari kelembapan tanah 0–28 cm, serta kenaikan debit GloFAS, dirangkai menjadi risiko komposit dengan jeda rambat hulu→hilir 3–6 jam.",
+      "Kartu Analisis Hulu–Hilir · 48 jam di tab Ringkasan, membuka panel Hydro-Fusion 48 Jam berisi 4 metrik, grafik timeline 48 jam (hujan lokal, hujan hulu, kurva risiko, jendela puncak), serta aksi pra-kejadian untuk warga dan BPBD/Pemda.",
+      "Aksi pra-kejadian disusun AI Gateway app.snishop.com dari angka live (batas 3,5 detik) dengan cadangan aturan deterministik.",
+      "API publik baru (CORS terbuka): /api/v4/rivers?bbox=selatan,barat,utara,timur (GeoJSON RFC 7946, cache 12 jam) dan /api/v4/hydro-fusion?lat=&lon= (cache 10 menit).",
+    ],
+    verified: ["Diverifikasi live di Pematang Gubernur, Bengkulu: titik hulu, kejenuhan tanah, debit GloFAS, dan alur Air Bengkulu tampil dari data live; panel Hydro-Fusion di 360 px dan 1280 px tanpa error konsol, pelanggaran CSP, maupun overflow."] },
+  { v: "v3.7", title: "Masuk dengan Akun SNISHOP.COM (SSO satelit app.snishop.com, PKCE S256)", at: V37_AT, commit: "e4358d7", tags: ["Keamanan & Role"],
     summary: "Tombol Masuk dengan Akun SNISHOP.COM kini tersambung langsung ke SSO satelit resmi app.snishop.com. Satu akun SNISHOP dipakai untuk MitiGaze; kode login ditukar server-ke-server dengan PKCE S256 sehingga tidak ada kata sandi maupun secret yang menyentuh browser.",
     changes: [
       "Alur authorize app.snishop.com/sso_satellite dengan state acak 32 karakter dan code_verifier 64 karakter yang hanya disimpan di sessionStorage tab ini, code_challenge SHA-256 (S256).",
@@ -149,7 +161,7 @@ export default function UpdatesPage() {
     <div className="mx-auto w-full max-w-4xl px-4 pb-10 pt-4 lg:px-8 lg:pt-8">
       <PageHead kicker="Pembaruan" title="Pembaruan" sub="Apa yang baru di MitiGaze, kapan dirilis, dan bagaimana diverifikasi di produksi." />
       <section data-testid="live-banner" className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-b border-line pb-5 sm:grid-cols-4">
-        <B k="Versi live" v={VERSION} sub={"rilis " + wib(V32_AT)} />
+        <B k="Versi live" v={VERSION} sub={"rilis " + wib(V40_AT)} />
         <B k="Pindai AI terakhir" v={st ? wib(st.last_run_at, false) : null} sub={st ? ago(st.last_run_at) + (st.last_run ? " · " + st.last_run.anomalies_detected + " anomali" : "") : ""} />
         <B k="Pindai berikutnya" v={st ? wib(st.next_run_at, false) : null} sub={st ? (st.alarm_active ? "otomatis tiap 15 mnt" : "menunggu jadwal") : ""} />
         <B k="Pipeline data live" v={pipes == null ? null : pipes + "/6"} sub={lv?.latest_sentinel_scene ? "Sentinel " + wib(lv.latest_sentinel_scene.acquired_at) : "BMKG · Open-Meteo · GloFAS · STAC · PetaBencana · AI"} />
