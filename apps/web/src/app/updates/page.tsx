@@ -9,8 +9,9 @@ interface Status { last_run_at: string | null; next_run_at: string | null; alarm
 interface Living { heartbeat_at: string; sources: { key: string; label: string; state: string; last_sync: string | null }[]; latest_sentinel_scene: { id: string; acquired_at: string; platform: string | null } | null }
 interface Health { status: string; checks: { name: string; ok: boolean }[] }
 
-const VERSION = "v3.5";
-const V35_AT = process.env.NEXT_PUBLIC_V35_AT || "2026-12-12T11:40:00+07:00";
+const VERSION = "v3.6";
+const V36_AT = process.env.NEXT_PUBLIC_V36_AT || "2026-12-12T11:10:00+07:00";
+const V35_AT = process.env.NEXT_PUBLIC_V35_AT || "2026-12-12T10:46:23+07:00";
 const V34_AT = process.env.NEXT_PUBLIC_V34_AT || "2026-12-12T11:00:00+07:00";
 const V33_AT = process.env.NEXT_PUBLIC_V33_AT || "2026-12-12T10:45:00+07:00";
 const V32_AT = process.env.NEXT_PUBLIC_V32_AT || "2026-12-12T09:54:23+07:00";
@@ -20,7 +21,18 @@ type Tag = "AI Proaktif" | "Peta & Satelit" | "UX" | "Keamanan & Role" | "Data L
 const TAG_TONE: Record<Tag, string> = { "AI Proaktif": "text-accent", "Peta & Satelit": "text-info", UX: "text-ink", "Keamanan & Role": "text-alert-ink", "Data Live": "text-ok-ink" };
 interface Release { v: string; title: string; at: string; commit: string | null; tags: Tag[]; summary: string; changes: string[]; verified: string[] }
 const RELEASES: Release[] = [
-  { v: "v3.5", title: "Panduan interaktif langkah demi langkah di setiap halaman & API integrasi sistem", at: V35_AT, commit: null, tags: ["UX", "Data Live"],
+  { v: "v3.6", title: "AI Gateway SNISHOP aktif, login Google & SNISHOP.COM, keamanan standar SNIJaga", at: V36_AT, commit: null, tags: ["Keamanan & Role", "AI Proaktif"],
+    summary: "Analisis AI MitiGaze kini berjalan lewat AI Gateway internal SNISHOP (app.snishop.com) dengan kunci lisensi yang tersimpan aman di server. Halaman Masuk baru menyatukan Google, Akun SNISHOP.COM, Warga tanpa akun, dan akses Petugas. Seluruh situs dan API memakai header keamanan standar SNIJaga dan sudah siap diverifikasi kepemilikannya oleh SNIJaga.",
+    changes: [
+      "AI Gateway app.snishop.com (OpenAI-compatible) aktif: header Bearer + X-Snishop-Key, model default gateway, kunci hanya di secret Worker dan tidak pernah tampil. Jika saldo habis (402), kunci kosong, atau gateway gangguan, mode resilien berbasis aturan otomatis mengambil alih.",
+      "Status AI jujur di /api/v1/ai/status, /api/v1/ai/probe, dan /health/deep: gateway, kunci terpasang, mode, dan alasan (misalnya quota_exhausted).",
+      "Halaman /login dan kartu Akun di Profil: Masuk dengan Google (aktif otomatis begitu Client ID dipasang), Masuk dengan Akun SNISHOP.COM (menunggu aktivasi SSO satelit app.snishop.com), Warga tanpa akun, Akses Petugas / Admin dengan kode, plus ringkasan akses per peran.",
+      "Backend login Google: token diverifikasi ke Google (aud, penerbit, email terverifikasi), akun tersimpan di data store, sesi MitiGaze ditandatangani server. Status metode login di /api/v3/auth/sso-status agar tidak ada tombol rusak.",
+      "Header keamanan standar SNIJaga di situs dan API: HSTS 2 tahun, nosniff, X-Frame-Options DENY, Referrer-Policy same-origin, Permissions-Policy (kamera & GPS hanya untuk MitiGaze), dan Content-Security-Policy ketat tanpa mengganggu peta, citra satelit, maupun Google Sign-In.",
+      "Verifikasi kepemilikan SNIJaga terpasang untuk mitigaze.pages.dev (berkas .well-known + meta snijaga-verify) dan mitigaze-api.snishop.workers.dev (/.well-known/snijaga-<token>.txt).",
+    ],
+    verified: ["QA live v3.6: 8 halaman di 360 px dan 1280 px, 0 error konsol, 0 pelanggaran CSP, 0 permintaan gagal, 0 overflow horizontal; header keamanan dan berkas verifikasi SNIJaga terverifikasi dengan curl; analisis AI lewat app.snishop.com terverifikasi."] },
+  { v: "v3.5", title: "Panduan interaktif langkah demi langkah di setiap halaman & API integrasi sistem", at: V35_AT, commit: "45ce8db", tags: ["UX", "Data Live"],
     summary: "Pengguna baru kini dipandu langsung di layar: setiap langkah menyorot tombol yang sebenarnya dan menjelaskan apa yang terjadi saat diklik. Sistem lain seperti dashboard BPBD, aplikasi GIS, atau SNISHOP ERP juga bisa langsung mengambil data MitiGaze lewat API publik.",
     changes: [
       "Panduan interaktif otomatis muncul sekali saat pertama membuka Peta, dengan sorotan elemen asli, kartu penjelasan, Kembali / Lanjut / Lewati, dan tombol Esc. Setelah dilewati atau selesai, panduan tidak muncul lagi dengan sendirinya.",

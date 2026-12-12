@@ -1,0 +1,12 @@
+# MitiGaze v3.6 · SNIJaga-grade security baseline (Cloudflare Pages)
+/*
+  Strict-Transport-Security: max-age=63072000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: same-origin
+  Cross-Origin-Opener-Policy: same-origin-allow-popups
+  Permissions-Policy: camera=(self), geolocation=(self), microphone=(), payment=(), usb=()
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' https: blob: data:; worker-src 'self' blob:; child-src 'self' blob:; frame-src https://accounts.google.com/gsi/; media-src 'self' blob: data: mediastream:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self' https://app.snishop.com; frame-ancestors 'none'; upgrade-insecure-requests
+
+/sw.js
+  Cache-Control: no-cache

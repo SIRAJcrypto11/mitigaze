@@ -7,8 +7,11 @@ compatibility_flags = ["nodejs_compat"]
 # (at most once per 15 min per isolate) and is pinged by scripts/healthcheck_and_recover.sh every 30 min.
 
 [vars]
-LLM_ENABLED = "0"
-LLM_MODEL = "local"
+LLM_ENABLED = "1"
+LLM_MODEL = "default"
+LLM_API_URL = "https://app.snishop.com/api/ai/index.php/v1/chat/completions"
+# Public SNIJaga ownership token for mitigaze-api.snishop.workers.dev (not a secret)
+SNIJAGA_VERIFY_TOKEN = "951939887b144e4c24cf2f17c1e29e35"
 DEMO_MODE = "true"
 CORS_ORIGINS = "https://mitigaze.snishop.com,https://mitigaze.pages.dev,http://localhost:3000,http://127.0.0.1:3000"
 

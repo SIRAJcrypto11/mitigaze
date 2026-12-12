@@ -1,7 +1,7 @@
 // MitiGaze edge API — Cloudflare Worker (free tier) implementing the apps/api /api/v1 contract on D1.
 import {
   Env, KELS, KMAP, HOTSPOTS, EVAC, LEVEL_NUM, LEVEL_LABEL, STARTED, H, now, ago, uid, all, one, run, kvGet, kvSet, haversine, nearestKel, circle, pointInRing, minDistToRing, ringOf,
-  quakes, weather, fetchJson, stacSearch, floodPolygon, seedHistory, activePolygons, computeRisk, areaStatus, deescalate, brief, compact, assessReport, dailyInsight, aiStatus, aiCfg, breakers, HttpError, centroidOf,
+  quakes, weather, fetchJson, stacSearch, floodPolygon, seedHistory, activePolygons, computeRisk, areaStatus, deescalate, brief, compact, assessReport, dailyInsight, aiStatus, aiCfg, SNISHOP_GATEWAY_URL, syncQuota, breakers, HttpError, centroidOf,
 } from "./core";
 import { shim, storeStub } from "./db";
 import { proactiveFeed, proactiveStatus } from "./proactive";
@@ -122,13 +122,15 @@ on("GET", "/health/deep", async ({ env }) => {
     check("geofence", async () => haversine(-6.2088, 106.8456, -6.2088, 106.8456 + 0.0179) < 2000),
     check("bmkg", async () => { const q = await quakes(env, "autogempa"); return q.meta.cache + " · M" + q.items[0]?.magnitude; }),
     check("cdse_stac", async () => { const k = await one(env, "SELECT max(at) t, count(*) n FROM kv WHERE k LIKE 'v2:stac:%'"); if (!k?.t) throw new Error("belum ada scene"); return k.t + " · " + k.n + " cache area"; }),
-    check("ai_layer", async () => aiStatus(env).label),
+    check("ai_layer", async () => { await syncQuota(env); const a = aiStatus(env); return a.label + " · gateway " + a.gateway + " · " + (a.key_configured ? "kunci terpasang" : "menunggu kunci") + (a.reason ? " · " + a.reason : ""); }),
     check("open_meteo", async () => { const k = await one(env, "SELECT max(at) t FROM kv WHERE k LIKE 'v2:om%'"); if (!k?.t) throw new Error("belum ada data"); return "sinkron " + k.t; }),
     check("glofas", async () => { const k = await one(env, "SELECT max(at) t FROM kv WHERE k LIKE 'v2:g%'"); if (!k?.t) throw new Error("belum ada data"); return "sinkron " + k.t; }),
     check("petabencana", async () => { const k = await kvGet(env, "v2:petabencana"); if (!k) throw new Error("belum ada data"); return (k.v?.reports?.features?.length ?? 0) + " laporan 7 hari · " + k.at; }),
   ]);
   const crit = checks.filter((c) => ["d1", "geofence"].includes(c.name)); checks.forEach((c: any) => { if (c.name === "d1") c.label = "Data store (SQLite DO)"; });
-  return { status: crit.every((c) => c.ok) ? (checks.every((c) => c.ok) ? "ok" : "degraded") : "down", checks, time: now() };
+  const ai = aiStatus(env);
+  return { status: crit.every((c) => c.ok) ? (checks.every((c) => c.ok) ? "ok" : "degraded") : "down", checks, ai: { gateway: ai.gateway, mode: ai.mode, key_configured: ai.key_configured, flag_enabled: ai.flag_enabled, reason: ai.reason },
+    security: { headers: "snijaga-baseline", snijaga_verify: !!env.SNIJAGA_VERIFY_TOKEN }, time: now() };
 });
 
 // auth
@@ -156,7 +158,7 @@ on("POST", "/api/v1/auth/verify", async ({ env, body }) => {
   if (!u) { u = { id: uid(), role: "citizen" }; await run(env, "INSERT INTO users(id, role, display_name, email_hash, created_at) VALUES (?,?,?,?,?)", u.id, "citizen", "Warga", ml.email_hash, now()); }
   return { access_token: await sign(env, { sub: u.id, role: u.role }), token_type: "bearer", role: u.role };
 });
-on("GET", "/api/v1/auth/me", async ({ env, p }) => { need(p, "citizen"); const u = await one(env, "SELECT id, role, display_name, created_at FROM users WHERE id=?", p.user_id); if (!u) throw new HttpError(401, "Sesi tidak valid. Silakan masuk lagi."); return { ...u, user_id: u.id }; });
+on("GET", "/api/v1/auth/me", async ({ env, p }) => { need(p, "citizen"); await migrateUsers(env); const u = await one(env, "SELECT id, role, display_name, created_at, email, picture, provider FROM users WHERE id=?", p.user_id); if (!u) throw new HttpError(401, "Sesi tidak valid. Silakan masuk lagi."); return { ...u, user_id: u.id }; });
 on("DELETE", "/api/v1/auth/me", async ({ env, p }) => { need(p, "citizen"); for (const t of ["locations", "prefs", "family", "push_subs"]) await run(env, "DELETE FROM " + t + " WHERE user_id=?", p.user_id); await run(env, "UPDATE reports SET user_id=NULL WHERE user_id=?", p.user_id); await run(env, "DELETE FROM users WHERE id=?", p.user_id); return { deleted: true }; });
 
 // locations
@@ -213,7 +215,7 @@ on("POST", "/api/v1/satellite/trigger-demo-scene-legacy", async ({ env, body }) 
 // risk / ai / living / area
 on("GET", "/api/v1/risk/{adm4}", async ({ env, m }) => computeRisk(env, decodeURIComponent(m[1])));
 on("GET", "/api/v1/risk/{adm4}/history", async ({ env, m }) => ({ adm4: m[1], scores: (await all(env, "SELECT score, level, components, prediction, computed_at FROM risk_scores WHERE adm4=? ORDER BY computed_at DESC LIMIT 100", m[1])).map((r) => ({ ...r, components: JSON.parse(r.components) })) }));
-on("GET", "/api/v1/ai/status", async ({ env }) => aiStatus(env));
+on("GET", "/api/v1/ai/status", async ({ env }) => { await syncQuota(env); return aiStatus(env); });
 on("GET", "/api/v1/ai/brief/{adm4}", async ({ env, m }) => { if (!KMAP.has(m[1])) throw new HttpError(404, "Kelurahan tidak ditemukan"); return brief(env, m[1]); });
 on("POST", "/api/v1/ai/analyze", async ({ env, body }) => { const b = await body(); if (!KMAP.has(b.adm4)) throw new HttpError(404, "Kelurahan tidak ditemukan"); return brief(env, b.adm4, undefined, false); });
 on("GET", "/api/v1/ai/insight/daily", async ({ env }) => { const d = await dailyInsight(env); if (!d.focus.length) d.focus = ["Lanjutkan pemantauan rutin hotspot"]; return d; });
@@ -438,6 +440,51 @@ on("GET", "/api/v3/admin/overview", async ({ env, p }) => { need(p, "admin"); aw
   const [users, reps, aud, au24] = await Promise.all([all(env, "SELECT role, count(*) n FROM users GROUP BY role"), all(env, "SELECT status, count(*) n FROM reports GROUP BY status"), one(env, "SELECT count(*) n FROM audit_log"), one(env, "SELECT count(*) n FROM audit_log WHERE created_at > ?", ago(24 * H))]);
   return { users: Object.fromEntries(users.map((u: any) => [u.role, u.n])), reports: Object.fromEntries(reps.map((r: any) => [r.status, r.n])), audit_total: aud?.n || 0, audit_24h: au24?.n || 0, ai: aiStatus(env), living: await livingSnapshot(env), roles: ROLE_LABEL }; });
 
+
+// ---------- v3.6 accounts: Google Sign-In now, SNISHOP satellite SSO when app.snishop.com activates it ----------
+let migU = false;
+async function migrateUsers(env: Env) {
+  if (migU) return; const done = await kvGet(env, "mig:v36users").catch(() => null); if (done) { migU = true; return; }
+  for (const s of ["ALTER TABLE users ADD COLUMN email TEXT", "ALTER TABLE users ADD COLUMN name TEXT", "ALTER TABLE users ADD COLUMN picture TEXT", "ALTER TABLE users ADD COLUMN provider TEXT", "ALTER TABLE users ADD COLUMN provider_sub TEXT", "ALTER TABLE users ADD COLUMN last_login_at TEXT", "CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)"]) { try { await run(env, s); } catch {} }
+  await kvSet(env, "mig:v36users", { at: now() }); migU = true;
+}
+const adminEmails = (env: Env) => String(env.ADMIN_EMAILS || "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+const authRate = new Map<string, { n: number; at: number }>();
+on("GET", "/api/v3/auth/sso-status", async ({ env }) => {
+  const gid = String(env.GOOGLE_CLIENT_ID || "").trim(), sso = String(env.SNISHOP_SSO_URL || "").trim();
+  return { methods: {
+    google: { active: !!gid, client_id: gid || null, note: gid ? "Google Identity Services" : "Menunggu GOOGLE_CLIENT_ID" },
+    snishop_sso: { active: !!sso, url: sso || null, provider: "app.snishop.com", note: sso ? "SSO satelit SNISHOP.COM" : "Menunggu aktivasi SSO satelit app.snishop.com" },
+    staff_code: { active: !!env.STAFF_CODE, note: "Kode akses petugas / admin" },
+    guest: { active: true, note: "Warga tanpa akun" } }, session: { type: "HS256", ttl_days: 7 }, time: now() };
+});
+on("POST", "/api/v3/auth/google", async ({ env, req, body }) => {
+  const gid = String(env.GOOGLE_CLIENT_ID || "").trim();
+  if (!gid) throw new HttpError(503, "Masuk dengan Google belum diaktifkan (GOOGLE_CLIENT_ID belum diset).");
+  const ip = req.headers.get("cf-connecting-ip") || "x"; const rl = authRate.get(ip); const t = Date.now();
+  if (rl && t - rl.at < 60_000 && rl.n >= 12) throw new HttpError(429, "Terlalu banyak percobaan. Tunggu sebentar.");
+  authRate.set(ip, rl && t - rl.at < 60_000 ? { n: rl.n + 1, at: rl.at } : { n: 1, at: t });
+  const b = await body(); const cred = String(b.credential || "");
+  if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(cred) || cred.length > 4096) throw new HttpError(422, "Kredensial Google tidak valid.");
+  let info: any;
+  try { const r = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(cred), { signal: AbortSignal.timeout(8000) }); if (!r.ok) throw new Error("tokeninfo " + r.status); info = await r.json(); }
+  catch { throw new HttpError(401, "Token Google ditolak atau kedaluwarsa. Coba masuk lagi."); }
+  if (info.aud !== gid) throw new HttpError(401, "Token Google bukan untuk aplikasi ini.");
+  if (!["accounts.google.com", "https://accounts.google.com"].includes(info.iss)) throw new HttpError(401, "Penerbit token tidak dikenal.");
+  if (String(info.email_verified) !== "true" || !info.email) throw new HttpError(401, "Email Google belum terverifikasi.");
+  if (Number(info.exp) * 1000 < Date.now()) throw new HttpError(401, "Token Google kedaluwarsa.");
+  await migrateUsers(env);
+  const email = String(info.email).toLowerCase(), name = String(info.name || email.split("@")[0]).replace(/<[^>]*>/g, "").slice(0, 80);
+  const picture = /^https:\/\/[a-z0-9.-]+\.googleusercontent\.com\//i.test(String(info.picture || "")) ? String(info.picture).slice(0, 500) : null;
+  const isAdmin = adminEmails(env).includes(email);
+  let u = await one(env, "SELECT id, role FROM users WHERE email=? OR (provider='google' AND provider_sub=?) LIMIT 1", email, String(info.sub));
+  const role = isAdmin ? "admin" : u && ["citizen", "volunteer"].includes(u.role) ? u.role : "citizen";
+  if (!u) { u = { id: uid() }; await run(env, "INSERT INTO users(id, role, display_name, email_hash, created_at, email, name, picture, provider, provider_sub, last_login_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)", u.id, role, name, await sha(email), now(), email, name, picture, "google", String(info.sub), now()); }
+  else await run(env, "UPDATE users SET role=?, display_name=?, name=?, picture=?, provider='google', provider_sub=?, last_login_at=? WHERE id=?", role, name, name, picture, String(info.sub), now(), u.id);
+  await audit3(env, { user_id: u.id, role }, "auth.login.google", role, { email_domain: email.split("@")[1] });
+  return { access_token: await sign(env, { sub: u.id, role, amr: "google" }), token_type: "bearer", role, role_label: ROLE_LABEL[role], display_name: name, picture, email, provider: "google" };
+});
+
 // ---------- v3.5 external integration (public, read-only, CORS *) ----------
 const PUBLIC_API = new Set(["/api/v3/export/geojson", "/api/v3/proactive/advisories", "/api/v2/risk", "/health/deep", "/api/v1/ai/probe"]);
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -469,12 +516,18 @@ on("GET", "/api/v2/risk", async ({ env, ctx, url }) => { const lat = Number(url.
 const probeCache = { at: 0, v: null as any };
 on("GET", "/api/v1/ai/probe", async ({ env }) => {
   if (probeCache.v && Date.now() - probeCache.at < 60_000) return { ...probeCache.v, cached: true };
-  let target: URL; try { target = new URL(env.LLM_API_URL || "https://ai.snishop.com/"); } catch { target = new URL("https://ai.snishop.com/"); }
+  const cfg = aiCfg(env); let target: URL; try { target = new URL(cfg.url); } catch { target = new URL(SNISHOP_GATEWAY_URL); }
+  const modelsUrl = target.origin + target.pathname.replace(/\/chat\/completions\/?$/, "") + "/models";
   const t0 = Date.now(); let v: any;
-  try { const r = await fetch(target.origin + "/", { method: "GET", signal: AbortSignal.timeout(6000), redirect: "manual" });
-    v = { host: target.host, reachable: true, http_status: r.status, server: r.headers.get("server") || null }; }
+  try { const r = await fetch(modelsUrl, { method: "GET", signal: AbortSignal.timeout(6000), redirect: "manual", headers: { Accept: "application/json" } });
+    let code: string | null = null; try { const j: any = await r.json(); code = j?.error?.code || j?.error?.type || j?.code || null; } catch {}
+    v = { host: target.host, reachable: true, http_status: r.status, error_code: code, gateway_alive: r.status === 401 || r.status === 200, server: r.headers.get("server") || null }; }
   catch (e: any) { v = { host: target.host, reachable: false, http_status: null, error: String(e?.message || e).slice(0, 120) }; }
-  v = { ...v, latency_ms: Date.now() - t0, configured: !!env.LLM_API_URL, enabled: aiCfg(env).enabled, mode: aiStatus(env).mode, checked_at: now(), note: "Probe tanpa kredensial dari jaringan Cloudflare; tidak mengirim data." };
+  if (cfg.key) { try { const r = await fetch(modelsUrl, { method: "GET", signal: AbortSignal.timeout(6000), headers: { Accept: "application/json", Authorization: "Bearer " + cfg.key, "X-Snishop-Key": cfg.key, "X-Client-App": "mitigaze" } });
+      let j: any = null; try { j = await r.json(); } catch {}
+      v.licensed = { http_status: r.status, ok: r.ok, error_code: r.ok ? null : (j?.error?.code || j?.error?.type || null), models: Array.isArray(j?.data) ? j.data.map((m: any) => String(m?.id || "")).filter(Boolean).slice(0, 8) : [] }; }
+    catch (e: any) { v.licensed = { http_status: null, ok: false, error_code: String(e?.message || e).slice(0, 80) }; } }
+  v = { ...v, latency_ms: Date.now() - t0, configured: cfg.key_source !== null, key_source: cfg.key_source, enabled: cfg.enabled, mode: aiStatus(env).mode, checked_at: now(), note: "Probe dari jaringan Cloudflare: /models tanpa kredensial lalu dengan kunci lisensi (kunci tidak pernah ditampilkan). Tidak mengirim data warga." };
   probeCache.at = Date.now(); probeCache.v = v; return v;
 });
 
@@ -486,9 +539,11 @@ function corsHeaders(env: Env, req: Request): Record<string, string> {
   if (!okO && PUBLIC_API.has(new URL(req.url).pathname)) return { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET,HEAD,OPTIONS", "Access-Control-Allow-Headers": "Content-Type,X-Request-ID,X-Correlation-ID", "Access-Control-Expose-Headers": "X-Correlation-ID" };
   return okO ? { "Access-Control-Allow-Origin": o, "Access-Control-Allow-Credentials": "true", "Access-Control-Allow-Methods": "GET,POST,PATCH,DELETE,OPTIONS", "Access-Control-Allow-Headers": "Authorization,Content-Type,X-Request-ID,X-Correlation-ID", "Access-Control-Expose-Headers": "X-Correlation-ID", "Vary": "Origin" } : { "Vary": "Origin" };
 }
+// SNIJaga baseline security headers on every API response
+const SEC: Record<string, string> = { "Strict-Transport-Security": "max-age=63072000; includeSubDomains", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin", "Cross-Origin-Resource-Policy": "cross-origin", "Permissions-Policy": "camera=(), geolocation=(), microphone=()" };
 function respond(env: Env, req: Request, data: unknown, status = 200, extra: Record<string, string> = {}) {
   const cid = req.headers.get("x-correlation-id") || req.headers.get("x-request-id") || crypto.randomUUID().slice(0, 16);
-  return new Response(status === 204 ? null : JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Correlation-ID": cid, "X-Request-ID": cid, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin", "X-Frame-Options": "DENY", ...corsHeaders(env, req), ...extra } });
+  return new Response(status === 204 ? null : JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Correlation-ID": cid, "X-Request-ID": cid, ...SEC, ...corsHeaders(env, req), ...extra } });
 }
 
 let lastLoop = 0, bootAt = 0, alarmChecked = false;
@@ -499,15 +554,22 @@ export default {
     if (!alarmChecked) { alarmChecked = true; ctx.waitUntil(storeStub(env0.STORE).ensureAlarm().catch(() => { alarmChecked = false; })); }
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return respond(env, req, null, 204);
+    const sj = url.pathname.match(/^\/\.well-known\/snijaga-([0-9a-f]{32})\.txt$/);
+    if (sj || url.pathname.startsWith("/.well-known/snijaga-")) {
+      const tok = String(env.SNIJAGA_VERIFY_TOKEN || "").trim().toLowerCase();
+      const okTok = !!sj && /^[0-9a-f]{32}$/.test(tok) && sj[1] === tok;
+      return new Response(okTok ? tok : "Not found", { status: okTok ? 200 : 404, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": okTok ? "public, max-age=300" : "no-store", ...SEC } });
+    }
     if (url.pathname === "/") return respond(env, req, { service: "MitiGaze edge API", docs: "/health/deep", contract: "/api/v1/*" });
+    const isHead = req.method === "HEAD";
     for (const [method, re, h] of routes) {
-      if (method !== req.method) continue;
+      if (method !== (isHead ? "GET" : req.method)) continue;
       const m = url.pathname.match(re); if (!m) continue;
       try {
         const p = await principal(env, req);
         let cached: any; const body = async () => (cached ??= await req.json().catch(() => ({})));
         const data = await h({ ctx, env, req, url, p, m, body });
-        if (data instanceof Response) { const hd = new Headers(data.headers); for (const [k, v] of Object.entries(corsHeaders(env, req))) hd.set(k, v); return new Response(data.body, { status: data.status, headers: hd }); }
+        if (data instanceof Response) { const hd = new Headers(data.headers); for (const [k, v] of Object.entries({ ...SEC, ...corsHeaders(env, req) })) hd.set(k, v); return new Response(data.body, { status: data.status, headers: hd }); }
         if (Date.now() - lastLoop > 15 * 60_000) { lastLoop = Date.now(); ctx.waitUntil(livingLoop(env).catch(() => undefined)); }
         const v2get = req.method === "GET" && url.pathname.startsWith("/api/v2/") && !url.pathname.startsWith("/api/v2/proactive");
         return respond(env, req, data, req.method === "POST" && /reports$|family$|locations$|override$/.test(url.pathname) ? 201 : 200, v2get ? { "Cache-Control": url.pathname.endsWith("/reports") ? "no-store" : "public, max-age=20, stale-while-revalidate=120" } : {});

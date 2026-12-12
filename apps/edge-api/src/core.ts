@@ -1,7 +1,7 @@
 // MitiGaze edge core: geo, BMKG, CDSE STAC, SAR flood generator, risk engine (plan 21), Agentic AI layer (54-56), living system (58).
 import KEL from "./kelurahan.json";
 
-export interface Env { DB: any; STORE: DurableObjectNamespace; JWT_SECRET?: string; LLM_ENABLED?: string; LLM_API_URL?: string; LLM_API_KEY?: string; LLM_MODEL?: string; DEMO_MODE?: string; CORS_ORIGINS?: string; VAPID_PUBLIC_KEY?: string }
+export interface Env { DB: any; STORE: DurableObjectNamespace; JWT_SECRET?: string; LLM_ENABLED?: string; LLM_API_URL?: string; LLM_API_KEY?: string; LLM_MODEL?: string; SNISHOP_AI_KEY?: string; GOOGLE_CLIENT_ID?: string; ADMIN_EMAILS?: string; SNIJAGA_VERIFY_TOKEN?: string; SNISHOP_SSO_URL?: string; STAFF_CODE?: string; DEMO_MODE?: string; CORS_ORIGINS?: string; VAPID_PUBLIC_KEY?: string }
 export type Kel = { adm4: string; kelurahan: string; kecamatan: string; kotkab: string; provinsi: string; lat: number; lon: number };
 export const KELS = KEL as Kel[];
 export const KMAP = new Map(KELS.map((k) => [k.adm4, k]));
@@ -228,11 +228,26 @@ const ACTIONS: Record<string, string[]> = {
   bahaya: ["Evakuasi sekarang ke titik terdekat", "Matikan listrik dan gas", "Hindari berjalan di arus air", "Kabari keluarga: tekan Saya Aman"],
 };
 export const aiStats = { calls: 0, gateway_ok: 0, gateway_fail: 0, fallback: 0, last_latency_ms: null as number | null, last_error: null as string | null, last_call_at: null as string | null };
-export const aiCfg = (env: Env) => ({ enabled: ["1", "true", "yes"].includes(String(env.LLM_ENABLED || "0")), url: env.LLM_API_URL || "", key: env.LLM_API_KEY || "", model: env.LLM_MODEL || "local" });
+// v3.6: SNISHOP AI Gateway (app.snishop.com, OpenAI-compatible, licence-metered). Key only via Worker secret SNISHOP_AI_KEY.
+// 402 = licence wallet balance exhausted: pause gateway calls for 10 min and fall back to deterministic rules.
+export const aiQuota = { until: 0, at: null as string | null };
+export function markQuota(env: Env) { aiQuota.until = Date.now() + 10 * 60_000; aiQuota.at = now(); kvSet(env, "ai:quota", { until: aiQuota.until }).catch(() => undefined); }
+export async function syncQuota(env: Env) { try { const k = await kvGet(env, "ai:quota"); if (k?.v?.until && k.v.until > aiQuota.until) { aiQuota.until = k.v.until; aiQuota.at = k.at; } } catch {} }
+export const SNISHOP_GATEWAY_URL = "https://app.snishop.com/api/ai/index.php/v1/chat/completions";
+export const aiCfg = (env: Env) => {
+  const url = env.LLM_API_URL || SNISHOP_GATEWAY_URL, key = env.SNISHOP_AI_KEY || env.LLM_API_KEY || "";
+  const flag = ["1", "true", "yes"].includes(String(env.LLM_ENABLED || "0"));
+  let host = ""; try { host = new URL(url).host; } catch { host = "invalid"; }
+  return { flag, enabled: flag && !!key, url, key, model: env.LLM_MODEL || "default", host, key_source: env.SNISHOP_AI_KEY ? "SNISHOP_AI_KEY" : env.LLM_API_KEY ? "LLM_API_KEY" : null };
+};
 export function aiStatus(env: Env) {
   const c = aiCfg(env), b = br("ai_gateway"), open = Date.now() < b.open_until;
-  const mode = c.enabled && c.url && !open ? "gateway_live" : "deterministic_fallback";
-  return { enabled: c.enabled, configured: !!c.url, model: c.enabled ? c.model : "mitigaze-rules-v1", mode, label: mode === "gateway_live" ? "AI Gateway" : "Mode Resilien", breaker: { state: open ? "open" : "closed", ...b }, stats: aiStats, privacy: "Hanya data agregat kelurahan dikirim. Tanpa data pribadi." };
+  const quota = Date.now() < aiQuota.until;
+  const mode = c.enabled && !open && !quota ? "gateway_live" : "deterministic_fallback";
+  const reason = !c.key ? "awaiting_key" : !c.flag ? "disabled_by_flag" : quota ? "quota_exhausted" : open ? "breaker_open" : null;
+  const gateway = c.host === "app.snishop.com" ? "app.snishop.com" : c.host;
+  return { enabled: c.enabled, configured: !!c.key, gateway, endpoint_path: (() => { try { return new URL(c.url).pathname; } catch { return null; } })(), auth: "Bearer + X-Snishop-Key", key_configured: !!c.key, flag_enabled: c.flag,
+    model: c.enabled ? c.model : "mitigaze-rules-v1", gateway_model: c.model, mode, reason, label: mode === "gateway_live" ? "AI Gateway · " + gateway : "Mode Resilien", breaker: { state: open ? "open" : "closed", ...b }, quota: quota ? { state: "exhausted", since: aiQuota.at, retry_at: new Date(aiQuota.until).toISOString() } : { state: "ok" }, stats: aiStats, privacy: "Hanya data agregat kelurahan dikirim. Tanpa data pribadi. Kunci gateway tidak pernah ditampilkan." };
 }
 async function telemetry(env: Env, adm4: string, risk: any) {
   const k = KMAP.get(adm4)!;
@@ -272,9 +287,11 @@ function deterministic(t: any) {
 }
 const SYSTEM = 'Kamu adalah analis mitigasi banjir MitiGaze. Jawab HANYA JSON valid tanpa teks lain. Bahasa Indonesia sehari-hari, pendek, actionable. Jangan menyebut sistem, algoritma, atau model. Skema: {"headline": str<=70, "recommendation": str<=90, "actions": [str<=60, 3-4 item], "reasoning_summary": str<=180, "confidence": 0..1, "forecast_hours": 1..6, "risk_level": "normal|waspada|siaga|bahaya"}';
 export async function gatewayJson(env: Env, payload: unknown, system = SYSTEM) {
-  const c = aiCfg(env); if (!c.enabled || !c.url) throw new Error("gateway_disabled");
-  const t0 = Date.now();
-  const j = await fetchJson("ai_gateway", c.url, { method: "POST", headers: { "Content-Type": "application/json", ...(c.key ? { Authorization: "Bearer " + c.key } : {}) }, body: JSON.stringify({ model: c.model, temperature: 0.2, messages: [{ role: "system", content: system }, { role: "user", content: JSON.stringify(sanitize(payload)) }] }) }, 12000);
+  const c = aiCfg(env); if (!c.enabled) throw new Error("gateway_disabled");
+  if (Date.now() < aiQuota.until) throw new Error("quota_exhausted");
+  const t0 = Date.now(); let j: any;
+  try { j = await fetchJson("ai_gateway", c.url, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + c.key, "X-Snishop-Key": c.key, "X-Client-App": "mitigaze" }, body: JSON.stringify({ model: c.model, temperature: 0.2, messages: [{ role: "system", content: system }, { role: "user", content: JSON.stringify(sanitize(payload)) }] }) }, 12000); }
+  catch (e: any) { if (/upstream 402/.test(String(e?.message))) markQuota(env); throw e; }
   const m = String(j.choices[0].message.content).match(/\{[\s\S]*\}/); if (!m) throw new Error("no_json");
   return { g: JSON.parse(m[0]), ms: Date.now() - t0 };
 }

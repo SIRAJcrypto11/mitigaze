@@ -9,6 +9,7 @@ import { ConfirmDialog, Toggle } from "@/components/ui";
 import { PageHead, Sec, ago, ROLE_LABEL, btnPri, btnSec, field } from "@/lib/v3";
 import { DevCredit } from "@/components/About";
 import { startTour } from "@/components/OnboardingTour";
+import { LoginPanel } from "@/components/LoginPanel";
 
 const ROLES: { r: Exclude<Role, "public">; can: string; staff?: boolean }[] = [
   { r: "citizen", can: "Kirim laporan, simpan lokasi, langganan peringatan" }, { r: "volunteer", can: "Konfirmasi laporan di lapangan" },
@@ -39,7 +40,10 @@ export default function SayaPage() {
         aside={signedIn ? <button onClick={logout} className={btnSec}>Keluar</button> : undefined} />
       <div className="mt-6 grid gap-10 lg:grid-cols-2">
         <div className="space-y-8">
-          <Sec label="Masuk sebagai peran" id="role-switcher" tour="saya-roles" aside="sesi uji 7 hari">
+          <Sec label="Akun" id="account" aside="Google · SNISHOP.COM · Petugas">
+            <div className="mt-2"><LoginPanel compact /></div>
+          </Sec>
+          <Sec label="Uji peran (sesi demo)" id="role-switcher" tour="saya-roles" aside="sesi uji 7 hari">
             <ul className="mt-1 divide-y divide-line">{ROLES.map((x) => (
               <li key={x.r}><button onClick={() => login(x.r)} aria-pressed={role === x.r} data-role={x.r} className="flex min-h-14 w-full items-center justify-between gap-3 py-2 text-left hover:bg-raised/60">
                 <span className="min-w-0"><span className="block text-[15px] font-medium">{ROLE_LABEL[x.r]}{x.staff && <span className="ml-2 font-mono text-[11px] text-subtle">KODE</span>}</span><span className="block text-[12px] text-muted">{x.can}</span></span>
@@ -87,7 +91,7 @@ export default function SayaPage() {
           </Sec>
           <Sec label="Panduan & tentang aplikasi" id="about" tour="saya-guide">
             <button onClick={() => startTour("/")} data-testid="saya-tour" className="mt-1 flex min-h-14 w-full items-center justify-between gap-3 py-2 text-left hover:bg-raised/60"><span className="min-w-0"><span className="block text-[15px] font-medium">Mulai panduan interaktif</span><span className="block text-[12px] text-muted">Langkah demi langkah di Peta, Peringatan, Lapor, Profil, Ruang operasi</span></span><span className="shrink-0 text-[12px] text-accent">Mulai →</span></button>
-            <Link href="/updates" data-testid="updates-link" className="flex min-h-14 items-center justify-between gap-3 border-t border-line py-2 hover:bg-raised/60"><span className="min-w-0"><span className="block text-[15px] font-medium">Pembaruan</span><span className="block text-[12px] text-muted">Versi live v3.5 · riwayat rilis</span></span><span className="shrink-0 font-mono text-[12px] text-accent">v3.5 →</span></Link>
+            <Link href="/updates" data-testid="updates-link" className="flex min-h-14 items-center justify-between gap-3 border-t border-line py-2 hover:bg-raised/60"><span className="min-w-0"><span className="block text-[15px] font-medium">Pembaruan</span><span className="block text-[12px] text-muted">Versi live v3.6 · riwayat rilis</span></span><span className="shrink-0 font-mono text-[12px] text-accent">v3.6 →</span></Link>
             <Link href="/tentang" data-testid="tentang-link" className="flex min-h-14 items-center justify-between gap-3 border-t border-line py-2 hover:bg-raised/60"><span className="min-w-0"><span className="block text-[15px] font-medium">Tentang MitiGaze</span><span className="block text-[12px] text-muted">Misi, pengembang, cara melapor, sumber data · ID / EN</span></span><span className="shrink-0 text-[12px] text-muted">→</span></Link>
           </Sec>
           <Sec label="Privasi">

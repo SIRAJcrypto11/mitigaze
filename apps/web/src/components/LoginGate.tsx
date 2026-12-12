@@ -13,7 +13,7 @@ export function LoginGate({ why }: { why: string }) {
       <p className="mt-1 text-sm text-muted">{why}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button variant="primary" loading={busy} onClick={async () => { setBusy(true); try { await demoLogin("citizen"); toast("Pemantauan lokasi aktif"); } catch { toast("Gagal masuk", "error"); } finally { setBusy(false); } }}>Aktifkan pemantauan lokasi</Button>
-        <Link href="/saya" className="motion inline-flex h-11 items-center rounded-md border border-line px-4 text-sm font-medium hover:bg-raised">Pakai email</Link>
+        <Link href="/login" className="motion inline-flex h-11 items-center rounded-md border border-line px-4 text-sm font-medium hover:bg-raised">Opsi masuk lain</Link>
       </div>
     </div>
   );

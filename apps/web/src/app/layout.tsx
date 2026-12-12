@@ -8,12 +8,16 @@ import { AppShell } from "@/components/AppShell";
 const geist = IBM_Plex_Sans({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-plex", display: "swap" });
 const geistMono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-plex-mono", display: "swap" });
 
+// SNIJaga ownership verification for mitigaze.pages.dev (public token; override with NEXT_PUBLIC_SNIJAGA_VERIFY_TOKEN)
+const SNIJAGA_TOKEN = /^[0-9a-f]{32}$/i.test(process.env.NEXT_PUBLIC_SNIJAGA_VERIFY_TOKEN || "") ? String(process.env.NEXT_PUBLIC_SNIJAGA_VERIFY_TOKEN).toLowerCase() : "0c5f1f5056a96afc18e26073f2207752";
+
 export const metadata: Metadata = {
   title: { default: "MitiGaze · Peta risiko banjir dan gempa live", template: "%s · MitiGaze" },
   description: "Peta live Indonesia: radar hujan, gempa BMKG, debit sungai GloFAS, citra Sentinel-1/2, dan laporan banjir warga.",
   manifest: "/manifest.webmanifest",
   icons: { icon: "/icons/icon.svg", apple: "/icons/icon-192.png" },
   appleWebApp: { capable: true, title: "MitiGaze", statusBarStyle: "black-translucent" },
+  other: { "snijaga-verify": SNIJAGA_TOKEN },
 };
 
 export const viewport: Viewport = {

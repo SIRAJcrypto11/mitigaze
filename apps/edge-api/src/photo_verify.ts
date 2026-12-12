@@ -2,7 +2,7 @@
 // Runs on every uploaded photo (and in the read-only /api/v2/photo/verify-preview dry run). No paid service, no guessing:
 // each signal is a concrete, reproducible check on the bytes and the capture attestation the client sends.
 import type { Env } from "./core";
-import { aiCfg } from "./core";
+import { aiCfg, aiQuota, markQuota } from "./core";
 
 export const PHOTO_MAX_DATAURL = 260 * 1024; // stored data URL cap
 export const ORIGINAL_HEAD_MAX = 96 * 1024;  // header bytes of the original camera file (fallback path only)
@@ -88,12 +88,13 @@ function exifHints(text: string) {
 }
 function km(a: { lat: number; lon: number }, b: { lat: number; lon: number }) { const R = 6371, r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r; const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }
 
-/** Optional Vision AI hook: used only when the SNI Jaga AI Gateway is configured (LLM_ENABLED=1 + LLM_API_URL). Never blocks; never decides alone. */
+/** Optional Vision AI hook: used only when the SNISHOP AI Gateway (app.snishop.com) is enabled (LLM_ENABLED=1 + SNISHOP_AI_KEY). Never blocks; never decides alone. */
 async function visionHook(env: Env, dataUrl: string): Promise<{ used: boolean; synthetic_prob?: number; note: string }> {
-  const c = aiCfg(env); if (!c.enabled || !c.url) return { used: false, note: "Vision AI belum aktif · keputusan dari sinyal forensik deterministik" };
+  const c = aiCfg(env); if (!c.enabled || Date.now() < aiQuota.until) return { used: false, note: "Vision AI belum aktif · keputusan dari sinyal forensik deterministik" };
   try {
-    const r = await fetch(c.url.replace(/\/$/, "") + "/chat/completions", { method: "POST", signal: AbortSignal.timeout(9000), headers: { "Content-Type": "application/json", ...(c.key ? { Authorization: "Bearer " + c.key } : {}) },
+    const r = await fetch(/\/chat\/completions\/?$/.test(c.url) ? c.url : c.url.replace(/\/$/, "") + "/chat/completions", { method: "POST", signal: AbortSignal.timeout(9000), headers: { "Content-Type": "application/json", Authorization: "Bearer " + c.key, "X-Snishop-Key": c.key, "X-Client-App": "mitigaze" },
       body: JSON.stringify({ model: c.model, temperature: 0, response_format: { type: "json_object" }, messages: [{ role: "system", content: "You are a photo forensics assistant. Return JSON {\"synthetic_prob\":0..1,\"reason\":\"...\"} estimating if the photo is AI-generated or a photo of a screen." }, { role: "user", content: [{ type: "image_url", image_url: { url: dataUrl } }] }] }) });
+    if (r.status === 402) { markQuota(env); return { used: false, note: "Saldo AI Gateway habis · memakai sinyal deterministik" }; }
     const j: any = await r.json(); const o = JSON.parse(j?.choices?.[0]?.message?.content || "{}"); const p = Math.max(0, Math.min(1, Number(o.synthetic_prob)));
     return Number.isFinite(p) ? { used: true, synthetic_prob: p, note: "Vision AI: peluang sintetis " + Math.round(p * 100) + "% · " + String(o.reason || "").slice(0, 120) } : { used: false, note: "Vision AI tidak memberi skor" };
   } catch { return { used: false, note: "Vision AI tidak merespons · memakai sinyal deterministik" }; }
