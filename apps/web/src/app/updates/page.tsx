@@ -3,12 +3,14 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ExternalLink } from "lucide-react";
 import { j, wib, ago, PageHead, Sec } from "@/lib/v3";
+import { DevCredit } from "@/components/About";
 
 interface Status { last_run_at: string | null; next_run_at: string | null; alarm_active: boolean; engine_mode: string; active_total: number; runs_24h: number; total_advisories: number; sources: string[]; last_run: { regions_scanned: number; anomalies_detected: number; validated_count: number; notifications_emitted: number } | null }
 interface Living { heartbeat_at: string; sources: { key: string; label: string; state: string; last_sync: string | null }[]; latest_sentinel_scene: { id: string; acquired_at: string; platform: string | null } | null }
 interface Health { status: string; checks: { name: string; ok: boolean }[] }
 
-const VERSION = "v3.3";
+const VERSION = "v3.4";
+const V34_AT = process.env.NEXT_PUBLIC_V34_AT || "2026-12-12T11:00:00+07:00";
 const V33_AT = process.env.NEXT_PUBLIC_V33_AT || "2026-12-12T10:45:00+07:00";
 const V32_AT = process.env.NEXT_PUBLIC_V32_AT || "2026-12-12T09:54:23+07:00";
 const V31_AT = process.env.NEXT_PUBLIC_V31_AT || "2026-12-12T09:45:00+07:00";
@@ -17,7 +19,19 @@ type Tag = "AI Proaktif" | "Peta & Satelit" | "UX" | "Keamanan & Role" | "Data L
 const TAG_TONE: Record<Tag, string> = { "AI Proaktif": "text-accent", "Peta & Satelit": "text-info", UX: "text-ink", "Keamanan & Role": "text-alert-ink", "Data Live": "text-ok-ink" };
 interface Release { v: string; title: string; at: string; commit: string | null; tags: Tag[]; summary: string; changes: string[]; verified: string[] }
 const RELEASES: Release[] = [
-  { v: "v3.3", title: "Foto kamera langsung dengan cek keaslian AI, dan pratinjau ringkas", at: V33_AT, commit: null, tags: ["Keamanan & Role", "AI Proaktif", "UX"],
+  { v: "v3.4", title: "Integrasi pengembang SNISHOP.COM, halaman Tentang bilingual ID/EN & mode Butuh Bantuan darurat", at: V34_AT, commit: null, tags: ["UX", "Keamanan & Role", "Data Live"],
+    summary: "MitiGaze kini menampilkan identitas resmi pengembangnya, PT SNISHOP Network Indonesia (snishop.com), dalam halaman Tentang dua bahasa. Warga juga bisa meminta bantuan darurat langsung dari Lapor, dan permintaan itu naik ke atas antrean petugas.",
+    changes: [
+      "Tombol ⓘ di header (dan logo di peta seluler) membuka lembar Tentang MitiGaze: laci bawah di HP, modal di desktop. Lembar ini tidak pernah muncul sendiri menutupi peta.",
+      "Halaman /tentang dengan pilihan bahasa ID | EN: misi, kartu pengembang SNISHOP.COM · PT SNISHOP Network Indonesia, empat masalah yang MitiGaze selesaikan, panduan melapor yang bisa dibuka-tutup, dan sumber data terbuka (BMKG, Copernicus ESA, Open-Meteo & GloFAS, PetaBencana.id, RainViewer) tanpa logo mitra palsu.",
+      "Lapor: pilihan Lapor kejadian atau Butuh bantuan. Mode bantuan berisi lima kebutuhan (evakuasi, air bersih, makanan, medis, pengungsian), jumlah warga terdampak, catatan, pin lokasi, foto kamera langsung, dan antrean offline.",
+      "API: kolom report_kind, aid_category, dan people_count ditambahkan dengan migrasi aman. Laporan lama tetap bertipe kejadian.",
+      "Ruang operasi: permintaan bantuan yang masih terbuka tampil paling atas dengan pil Butuh bantuan · Evakuasi (5 org), dan rinciannya terbuka saat baris diketuk.",
+      "Peta: permintaan bantuan yang sudah diverifikasi petugas tampil dengan kebutuhan dan jumlah warga di detail kejadian.",
+      "Kredit pengembang SNISHOP.COM di Profil, Pembaruan, dan Tentang.",
+    ],
+    verified: ["QA live v3.4: lembar Tentang di 360 px dan 1280 px, ganti ID/EN, permintaan bantuan diterima API lalu dibersihkan petugas, 0 overflow horizontal."] },
+  { v: "v3.3", title: "Foto kamera langsung dengan cek keaslian AI, dan pratinjau ringkas", at: V33_AT, commit: "db1f140", tags: ["Keamanan & Role", "AI Proaktif", "UX"],
     summary: "Laporan warga kini bisa melampirkan foto, tetapi hanya dari kamera langsung. Setiap foto dicek otomatis: foto buatan AI, hasil edit, foto lama, atau foto daur ulang ditahan dari peta publik sampai petugas meninjaunya. Semua daftar kini tampil ringkas, dan rinciannya terbuka saat diketuk.",
     changes: [
       "Lapor langkah 3: jendela kamera belakang langsung di dalam kartu, tanpa tombol unggah dari galeri. Bila kamera browser tidak tersedia, aplikasi membuka kamera perangkat (capture=environment).",
@@ -123,6 +137,7 @@ export default function UpdatesPage() {
           </li>
         ))}
       </ol>
+      <DevCredit className="mt-8" />
       <p className="mt-6 text-[13px] text-muted">Lihat mesin AI bekerja di <Link href="/alerts#proactive" className="font-medium text-ink underline underline-offset-4">Peringatan → Deteksi proaktif AI</Link>.</p>
     </div>
   );

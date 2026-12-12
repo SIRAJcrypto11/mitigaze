@@ -2,18 +2,18 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { RefreshCw, Loader2, Satellite, ChevronDown, Camera } from "lucide-react";
+import { RefreshCw, Loader2, Satellite, ChevronDown, Camera, LifeBuoy } from "lucide-react";
 import { PhotoBadge, PhotoForensics, useReportPhoto } from "@/lib/photo";
 import { useApp, RANK } from "@/lib/store";
 import { Publish } from "@/components/PublishAlert";
 import { ProactiveRunLog } from "@/lib/proactive";
-import { j, wib, ago, PageHead, Sec, Level, AreaChips, CrossView, TYPE_LABEL, ROLE_LABEL, btnPri, btnSec, type Rep, type Hazards, type Brief, type Cross } from "@/lib/v3";
+import { j, wib, ago, PageHead, Sec, Level, AreaChips, CrossView, TYPE_LABEL, ROLE_LABEL, aidPill, btnPri, btnSec, type Rep, type Hazards, type Brief, type Cross } from "@/lib/v3";
 
 interface Health { status: string; checks: { name: string; ok: boolean; latency_ms: number; detail?: unknown; error?: string }[]; time: string }
 interface Audit { id: string; role: string; role_label: string; action: string; target: string; details: Record<string, unknown> | null; created_at: string; display_name: string | null }
 interface Overview { users: Record<string, number>; reports: Record<string, number>; audit_total: number; audit_24h: number; ai: { mode: string; label: string } }
 const CHECK: Record<string, string> = { d1: "Data store", geofence: "Geofence", bmkg: "BMKG gempa", cdse_stac: "Copernicus STAC", ai_layer: "AI layer", open_meteo: "Open-Meteo", glofas: "GloFAS", petabencana: "PetaBencana" };
-const ACT: Record<string, string> = { "auth.login": "masuk", "report.create": "kirim laporan", "report.crosscheck": "cek satelit", "report.confirm": "konfirmasi lapangan", "report.verify": "verifikasi", "report.flag": "tandai", "report.reject": "tolak", "report.resolve": "selesaikan", "photo.flagged_synthetic": "foto ditandai AI/edit", "photo.needs_review": "foto perlu tinjauan", "alert.publish": "publikasi alert" };
+const ACT: Record<string, string> = { "auth.login": "masuk", "report.create": "kirim laporan", "report.crosscheck": "cek satelit", "report.confirm": "konfirmasi lapangan", "report.verify": "verifikasi", "report.flag": "tandai", "report.reject": "tolak", "report.resolve": "selesaikan", "photo.flagged_synthetic": "foto ditandai AI/edit", "photo.needs_review": "foto perlu tinjauan", "aid.request": "minta bantuan", "alert.publish": "publikasi alert" };
 const ST_TONE: Record<string, string> = { pending: "text-warn-ink", field_confirmed: "text-accent", verified: "text-ok-ink", flagged: "text-alert-ink", rejected: "text-danger", resolved: "text-muted" };
 
 export default function OfficialPage() {
@@ -29,10 +29,10 @@ export default function OfficialPage() {
 
 function Ops({ role, name }: { role: string; name: string | null }) {
   const off = RANK[role as keyof typeof RANK] >= RANK.official, adm = RANK[role as keyof typeof RANK] >= RANK.admin;
-  const [reps, setReps] = useState<Rep[] | null>(null); const [counts, setCounts] = useState<Record<string, number>>({});
+  const [reps, setReps] = useState<Rep[] | null>(null); const [counts, setCounts] = useState<Record<string, number>>({}); const [aidOpen, setAidOpen] = useState(0);
   const [hz, setHz] = useState<Hazards | null>(null); const [brief, setBrief] = useState<Brief | null>(null); const [health, setHealth] = useState<Health | null>(null);
   const [audit, setAudit] = useState<Audit[] | null>(null); const [ov, setOv] = useState<Overview | null>(null); const [err, setErr] = useState<string | null>(null);
-  const loadReps = useCallback(() => j<{ items: Rep[]; counts: Record<string, number> }>("/api/v3/reports").then((d) => { setReps(d.items); setCounts(d.counts); setErr(null); }).catch((e) => setErr(e.message)), []);
+  const loadReps = useCallback(() => j<{ items: Rep[]; counts: Record<string, number>; aid_open?: number }>("/api/v3/reports").then((d) => { setReps(d.items); setCounts(d.counts); setAidOpen(d.aid_open || 0); setErr(null); }).catch((e) => setErr(e.message)), []);
   const loadAudit = useCallback(() => { if (off) j<{ items: Audit[] }>("/api/v3/audit").then((d) => setAudit(d.items)).catch(() => undefined); }, [off]);
   const loadAll = useCallback(() => {
     loadReps(); loadAudit();
@@ -48,7 +48,7 @@ function Ops({ role, name }: { role: string; name: string | null }) {
   return (
     <div className="mx-auto w-full max-w-7xl px-4 pb-8 pt-4 lg:px-8 lg:pt-8">
       <PageHead kicker={"Ruang operasi · " + ROLE_LABEL[role]} title="Ruang operasi" sub={(name || ROLE_LABEL[role]) + ". Laporan warga, area aktif, kesehatan sumber data, dan jejak audit dalam satu layar."}
-        aside={<div className="flex items-center gap-2"><Link href="/updates" className="h-11 px-2 text-[13px] leading-[44px] text-muted underline underline-offset-4">Pembaruan v3.3</Link><button onClick={loadAll} className={btnSec} aria-label="Muat ulang"><RefreshCw className="size-4" />Muat ulang</button></div>} />
+        aside={<div className="flex items-center gap-2"><Link href="/updates" className="h-11 px-2 text-[13px] leading-[44px] text-muted underline underline-offset-4">Pembaruan v3.4</Link><button onClick={loadAll} className={btnSec} aria-label="Muat ulang"><RefreshCw className="size-4" />Muat ulang</button></div>} />
       <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-b border-line pb-5 sm:grid-cols-4 lg:grid-cols-6" data-testid="stats">
         <Tile k="Area Waspada+" v={hz ? hz.active.length : null} />
         <Tile k="Laporan terbuka" v={reps ? open : null} />
@@ -71,7 +71,7 @@ function Ops({ role, name }: { role: string; name: string | null }) {
             )}
           </Sec>
           <ProactiveRunLog canRun={off} />
-          <Sec label={"Triase laporan warga" + (reps ? " · " + reps.length : "")} id="triage" aside={open + " terbuka"}>
+          <Sec label={"Triase laporan warga" + (reps ? " · " + reps.length : "")} id="triage" aside={(aidOpen ? aidOpen + " butuh bantuan · " : "") + open + " terbuka"}>
             {err ? <p className="mt-3 text-[14px] text-danger">{err}</p> : !reps ? <div className="mt-3 space-y-2"><div className="skel h-14" /><div className="skel h-14" /></div>
               : reps.length === 0 ? <p className="mt-3 text-[14px] text-muted">Belum ada laporan.</p>
               : <ul className="mt-1 divide-y divide-line" data-testid="triage-list">{reps.map((r) => <RepRow key={r.id} r={r} role={role} onDone={() => { loadReps(); loadAudit(); }} />)}</ul>}
@@ -119,12 +119,13 @@ function RepRow({ r, role, onDone }: { r: Rep; role: string; onDone: () => void 
   const recheck = async () => { setBusy("cross"); try { setCross(await j<Cross>("/api/v3/reports/" + r.id + "/crosscheck", { method: "POST" })); onDone(); } catch (e) { toast(e instanceof Error ? e.message : "Gagal", "error"); } finally { setBusy(null); } };
   const B = (a: string, label: string, pri = false) => <button key={a} onClick={() => act(a)} disabled={!!busy} data-action={a} className={(pri ? btnPri : btnSec) + " h-11 px-3"}>{busy === a && <Loader2 className="size-4 animate-spin" />}{label}</button>;
   const ph = useReportPhoto(r.photo_url, open && !!r.photo_url);
-  const ago_ = wib(r.created_at, false);
+  const ago_ = wib(r.created_at, false); const aid = r.report_kind === "aid";
   return (
     <li data-report={r.id} data-testid="triage-row">
       <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="motion -mx-2 flex w-[calc(100%+16px)] items-center gap-3 rounded-lg px-2 py-3 text-left hover:bg-raised/60" data-testid="triage-toggle">
         <span className="min-w-0 flex-1">
-          <span className="flex items-baseline gap-2 text-[15px] font-semibold tracking-[-0.01em]">{TYPE_LABEL[r.type]}{r.depth_cm ? <span className="font-normal text-muted">· {r.depth_cm} cm</span> : null}<span className="ml-auto shrink-0 text-[12px] font-normal tabular-nums text-subtle">{ago_}</span></span>
+          {aid && <span data-testid="aid-pill" className="mb-1 inline-flex h-7 items-center gap-1.5 rounded-md bg-danger/[0.07] px-2 text-[12px] font-semibold text-danger ring-1 ring-inset ring-danger/25"><LifeBuoy className="size-3.5" strokeWidth={2} />{aidPill(r.aid_category, r.people_count)}</span>}
+          <span className="flex items-baseline gap-2 text-[15px] font-semibold tracking-[-0.01em]">{aid ? (r.description ? <span className="min-w-0 truncate">{r.description}</span> : "Permintaan bantuan darurat") : <>{TYPE_LABEL[r.type]}{r.depth_cm ? <span className="font-normal text-muted">· {r.depth_cm} cm</span> : null}</>}<span className="ml-auto shrink-0 text-[12px] font-normal tabular-nums text-subtle">{ago_}</span></span>
           <span className="mt-1 flex flex-wrap items-center gap-1.5">
             <span className={"inline-flex h-7 items-center rounded-md bg-raised px-2 text-[12px] font-medium " + (ST_TONE[r.status] || "")}>{r.status_label}</span>
             {cross && <span className={"inline-flex h-7 items-center gap-1 rounded-md px-2 text-[12px] tabular-nums " + (cross.verdict === "kuat" ? "bg-ok/10 text-ok-ink" : cross.verdict === "meragukan" ? "bg-danger/10 text-danger" : "bg-raised text-muted")} data-testid="sat-badge"><Satellite className="size-3.5" />{cross.score}</span>}
@@ -137,6 +138,7 @@ function RepRow({ r, role, onDone }: { r: Rep; role: string; onDone: () => void 
       </button>
       {open && (
         <div className="appear mb-3 space-y-4 rounded-xl bg-canvas p-3.5 lg:p-4" data-testid="triage-detail">
+          {aid && <dl className="grid grid-cols-2 gap-3 rounded-lg bg-danger/[0.05] px-3 py-2.5 ring-1 ring-inset ring-danger/20 sm:grid-cols-3" data-testid="aid-detail"><div><dt className="text-[12px] text-muted">Kebutuhan</dt><dd className="text-[15px] font-semibold text-danger">{r.aid_label || "Bantuan"}</dd></div><div><dt className="text-[12px] text-muted">Warga terdampak</dt><dd className="font-mono text-[15px] font-semibold tabular-nums">{r.people_count ? r.people_count + " orang" : "tidak disebut"}</dd></div><div className="col-span-2 sm:col-span-1"><dt className="text-[12px] text-muted">Lokasi</dt><dd className="font-mono text-[13px] tabular-nums">{r.lat.toFixed(4)}, {r.lon.toFixed(4)}</dd></div></dl>}
           <p className="text-[14px] leading-relaxed">{r.description || <span className="text-muted">Tanpa keterangan</span>}<span className="mt-0.5 block text-[12px] text-subtle">{wib(r.created_at)} · <span className="font-mono">{r.id.slice(0, 8)}</span>{r.reporter_role && r.reporter_role !== "public" ? " · oleh " + (ROLE_LABEL[r.reporter_role] || r.reporter_role) : " · warga anonim"}</span></p>
           {r.photo_url && (
             <section data-testid="triage-photo">

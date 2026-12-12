@@ -138,7 +138,8 @@ export async function crosscheck(env: Env, ctx: ExecutionContext, r: any) {
 
 // ---------- reports v3 ----------
 const STATUS_LABEL: Record<string, string> = { pending: "Menunggu", field_confirmed: "Dikonfirmasi relawan", verified: "Terverifikasi", flagged: "Ditandai", rejected: "Ditolak", resolved: "Selesai" };
-export const repV3 = (r: any) => ({ id: r.id, lat: r.lat, lon: r.lon, type: r.type, description: r.description, depth_cm: r.depth_cm ?? (r.confidence > 1 ? r.confidence : null), status: r.status, status_label: STATUS_LABEL[r.status] || r.status,
+export const AID_LABEL: Record<string, string> = { evakuasi: "Evakuasi", air_bersih: "Air bersih", makanan: "Makanan", medis: "Medis", pengungsian: "Pengungsian" };
+export const repV3 = (r: any) => ({ id: r.id, report_kind: r.report_kind === "aid" ? "aid" : "hazard", aid_category: r.aid_category || null, aid_label: r.aid_category ? AID_LABEL[r.aid_category] || r.aid_category : null, people_count: r.people_count ?? null, lat: r.lat, lon: r.lon, type: r.type, description: r.description, depth_cm: r.depth_cm ?? (r.confidence > 1 ? r.confidence : null), status: r.status, status_label: STATUS_LABEL[r.status] || r.status,
   created_at: r.created_at, verified_at: r.verified_at, reporter_role: r.reporter_role || null, crosscheck: r.ai ? JSON.parse(r.ai) : null, public_visible: !!r.public_visible, sentinel_pass: !!r.sat,
   photo_url: r.photo_sha256 ? "/api/v2/reports/" + r.id + "/photo" : null, photo_auth_status: r.photo_auth_status || null, photo_auth_score: r.photo_auth_score ?? null, photo_auth_signals: r.photo_auth_signals_json ? JSON.parse(r.photo_auth_signals_json) : null });
 // transitions allowed per role
@@ -169,6 +170,13 @@ export async function migrate(env: Env) {
   for (const s of ["ALTER TABLE reports ADD COLUMN depth_cm INTEGER", "ALTER TABLE reports ADD COLUMN reporter_role TEXT", "ALTER TABLE reports ADD COLUMN client_id TEXT"]) { try { await run(env, s); } catch {} }
   try { await run(env, "UPDATE reports SET depth_cm=CAST(confidence AS INTEGER) WHERE depth_cm IS NULL AND confidence > 1"); } catch {}
   await kvSet(env, "mig:v3", { at: iso(Date.now()) });
+}
+let mig34 = false;
+// v3.4 aid requests: backwards-compatible columns, existing rows stay "hazard"
+export async function migrate34(env: Env) {
+  if (mig34) return; const done = await kvGet(env, "mig:v34").catch(() => null); if (done) { mig34 = true; return; }
+  for (const s of ["ALTER TABLE reports ADD COLUMN report_kind TEXT NOT NULL DEFAULT 'hazard'", "ALTER TABLE reports ADD COLUMN aid_category TEXT", "ALTER TABLE reports ADD COLUMN people_count INTEGER", "CREATE INDEX IF NOT EXISTS idx_rep_kind ON reports(report_kind, status)"]) { try { await run(env, s); } catch {} }
+  await kvSet(env, "mig:v34", { at: iso(Date.now()) }); mig34 = true;
 }
 let mig33 = false;
 export async function migrate33(env: Env) {

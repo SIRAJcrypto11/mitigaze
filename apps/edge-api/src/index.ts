@@ -6,7 +6,7 @@ import {
 import { shim, storeStub } from "./db";
 import { proactiveFeed, proactiveStatus } from "./proactive";
 import { quakesV2, floodsV2, sentinelV2, searchV2, pointV2, listReportsV2, purgeSynthetic } from "./live";
-import { RANK, ROLE_LABEL, hazards, briefing, crosscheck, repV3, triage, timeline, audit as audit3, auditList, migrate, migrate33 } from "./ops";
+import { RANK, ROLE_LABEL, hazards, briefing, crosscheck, repV3, triage, timeline, audit as audit3, auditList, migrate, migrate33, migrate34 } from "./ops";
 import { verifyPhoto, decodeDataUrl, ORIGINAL_HEAD_MAX, PHOTO_MAX_DATAURL } from "./photo_verify";
 export { MitiStore } from "./db";
 
@@ -345,7 +345,7 @@ on("GET", "/api/v2/floods", async ({ env, ctx }) => { const h = await floodsV2(e
 on("GET", "/api/v2/sentinel", async ({ env, ctx, url }) => { const b = (url.searchParams.get("bbox") || "104,-8,108,-4").split(",").map(Number); if (b.length !== 4 || b.some((x) => !Number.isFinite(x))) throw new HttpError(422, "bbox tidak valid"); const h = await sentinelV2(env, ctx, b); return { ...h.data, fetched_at: new Date(h.at).toISOString(), cache: h.cache, source: "Copernicus Data Space Ecosystem STAC" }; });
 on("GET", "/api/v2/search", async ({ env, ctx, url }) => searchV2(env, ctx, url.searchParams.get("q") || ""));
 on("GET", "/api/v2/point", async ({ env, ctx, url }) => pointV2(env, ctx, Number(url.searchParams.get("lat")), Number(url.searchParams.get("lon"))));
-on("GET", "/api/v2/reports", async ({ env }) => { await migrate33(env); return listReportsV2(env); });
+on("GET", "/api/v2/reports", async ({ env }) => { await migrate33(env); await migrate34(env); return listReportsV2(env); });
 // v3.3 photo: public only once verified/resolved and visible; otherwise volunteer+ token required
 on("GET", "/api/v2/reports/{id}/photo", async ({ env, p, m }) => {
   await migrate33(env); const r = await one(env, "SELECT id, status, public_visible FROM reports WHERE id=?", m[1]); if (!r) throw new HttpError(404, "Foto tidak ditemukan");
@@ -369,6 +369,7 @@ on("POST", "/api/v2/reports", async ({ env, req, ctx, p, body }) => createReport
 
 // ---------- v3: operations (roles, triage, audit, hazards, AI briefing) ----------
 const rl3 = new Map<string, number[]>();
+const AID_CATS = ["evakuasi", "air_bersih", "makanan", "medis", "pengungsian"];
 const RTYPES = ["banjir", "genangan", "longsor", "gempa", "pohon_tumbang", "jalan_putus", "lainnya"];
 async function createReport3(env: Env, req: Request, ctx: ExecutionContext, p: { user_id: string | null; role: string }, b: any) {
   await migrate(env);
@@ -377,7 +378,11 @@ async function createReport3(env: Env, req: Request, ctx: ExecutionContext, p: {
   const ip = req.headers.get("cf-connecting-ip") || "x"; const hits = (rl3.get(ip) || []).filter((t) => Date.now() - t < 600_000);
   if (hits.length >= (RANK[p.role] >= RANK.official ? 30 : 5)) throw new HttpError(429, "Terlalu banyak percobaan. Tunggu sebentar."); hits.push(Date.now()); rl3.set(ip, hits);
   const lat = Number(b.lat), lon = Number(b.lon); if (!(lat > -12 && lat < 7 && lon > 94 && lon < 142)) throw new HttpError(422, "Lokasi harus di Indonesia. Aktifkan GPS atau pilih titik di peta.");
-  const type = RTYPES.includes(b.type) ? b.type : null; if (!type) throw new HttpError(422, "Pilih jenis kejadian.");
+  await migrate34(env);
+  const kind = b.report_kind === "aid" ? "aid" : "hazard";
+  const aidCat = kind === "aid" ? (AID_CATS.includes(b.aid_category) ? b.aid_category : null) : null; if (kind === "aid" && !aidCat) throw new HttpError(422, "Pilih jenis bantuan yang dibutuhkan.");
+  const people = kind === "aid" && b.people_count != null && b.people_count !== "" && Number.isFinite(Number(b.people_count)) ? Math.max(1, Math.min(100000, Math.round(Number(b.people_count)))) : null;
+  const type = RTYPES.includes(b.type) ? b.type : kind === "aid" ? "lainnya" : null; if (!type) throw new HttpError(422, "Pilih jenis kejadian.");
   const depth = b.depth_cm == null || b.depth_cm === "" ? null : Math.max(0, Math.min(500, Math.round(Number(b.depth_cm))));
   const desc = String(b.description || "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim().slice(0, 280) || null;
   const id = uid(), at = now();
@@ -389,15 +394,15 @@ async function createReport3(env: Env, req: Request, ctx: ExecutionContext, p: {
     catch (e: any) { throw new HttpError(422, e?.message || "Foto tidak valid."); }
   }
   const pub = pv?.status === "flagged_synthetic" ? 0 : 1;
-  await run(env, "INSERT INTO reports(id, user_id, lat, lon, type, description, status, sat, confidence, created_at, public_visible, depth_cm, reporter_role, client_id, photo_sha256, photo_auth_score, photo_auth_status, photo_auth_signals_json) VALUES (?,?,?,?,?,?, 'pending', 0, 0.3, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id, p.user_id, +lat.toFixed(5), +lon.toFixed(5), type, desc, at, pub, depth, p.role, cid,
-    pv?.sha256 ?? null, pv?.score ?? null, pv?.status ?? null, pv ? JSON.stringify({ signals: pv.signals, reasons: pv.reasons, width: pv.width, height: pv.height, format: pv.format, bytes: pv.bytes, engine: pv.engine, checked_at: pv.checked_at, source: b.photo_attestation?.source || null }) : null);
+  await run(env, "INSERT INTO reports(id, user_id, lat, lon, type, description, status, sat, confidence, created_at, public_visible, depth_cm, reporter_role, client_id, photo_sha256, photo_auth_score, photo_auth_status, photo_auth_signals_json, report_kind, aid_category, people_count) VALUES (?,?,?,?,?,?, 'pending', 0, 0.3, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", id, p.user_id, +lat.toFixed(5), +lon.toFixed(5), type, desc, at, pub, depth, p.role, cid,
+    pv?.sha256 ?? null, pv?.score ?? null, pv?.status ?? null, pv ? JSON.stringify({ signals: pv.signals, reasons: pv.reasons, width: pv.width, height: pv.height, format: pv.format, bytes: pv.bytes, engine: pv.engine, checked_at: pv.checked_at, source: b.photo_attestation?.source || null }) : null, kind, aidCat, people);
   if (pv) { const dec = decodeDataUrl(String(b.photo)); await run(env, "INSERT OR REPLACE INTO report_photos(report_id, photo_data, mime, sha256, bytes, created_at) VALUES (?,?,?,?,?,?)", id, String(b.photo), dec?.mime || pv.mime, pv.sha256, pv.bytes, at);
     if (pv.status !== "verified_live") await audit3(env, p, "photo." + pv.status, id, { score: pv.score, reasons: pv.reasons }); }
   await run(env, "INSERT INTO report_events(id, report_id, from_status, to_status, actor, actor_id, note, created_at) VALUES (?,?,?,?,?,?,?,?)", uid(), id, null, "pending", p.role === "public" ? "warga" : p.role, p.user_id, b.queued_at ? "dikirim dari antrean offline (" + String(b.queued_at).slice(0, 19) + ")" : null, at);
-  await audit3(env, p, "report.create", id, { type, lat: +lat.toFixed(3), lon: +lon.toFixed(3), offline: !!b.queued_at });
+  await audit3(env, p, kind === "aid" ? "aid.request" : "report.create", id, { type, kind, aid: aidCat, people, lat: +lat.toFixed(3), lon: +lon.toFixed(3), offline: !!b.queued_at });
   const row = await one(env, "SELECT * FROM reports WHERE id=?", id);
   let check: any = null; try { check = await crosscheck(env, ctx, row); } catch {}
-  return { ...repV3({ ...row, ai: check ? JSON.stringify(check) : null }), text: desc, status_text: "menunggu verifikasi" };
+  return { ...repV3({ ...row, ai: check ? JSON.stringify(check) : null }), text: desc, status_text: kind === "aid" ? "masuk antrean prioritas petugas" : "menunggu verifikasi" };
 }
 // ---------- v3.1 proactive AI engine ----------
 on("GET", "/api/v2/proactive/feed", async ({ env, url }) => { const st = storeStub(env.STORE); const at = await st.ensureAlarm(); let f = await proactiveFeed(env, url.searchParams.get("since"), at);
@@ -417,10 +422,11 @@ on("POST", "/api/v2/proactive/run", async ({ env, p }) => {
 });
 on("GET", "/api/v3/hazards", async ({ env, ctx }) => hazards(env, ctx));
 on("GET", "/api/v3/briefing", async ({ env, ctx }) => briefing(env, ctx));
-on("GET", "/api/v3/reports", async ({ env, p, url }) => { need(p, "volunteer"); await migrate(env); await migrate33(env); const st = url.searchParams.get("status");
-  const rows = await all(env, "SELECT * FROM reports WHERE created_at > ? " + (st ? "AND status=? " : "") + "ORDER BY created_at DESC LIMIT 200", ...(st ? [ago(14 * 24 * H), st] : [ago(14 * 24 * H)]));
-  const counts = await all(env, "SELECT status, count(*) n FROM reports GROUP BY status"); return { items: rows.map(repV3), counts: Object.fromEntries(counts.map((c: any) => [c.status, c.n])) }; });
-on("GET", "/api/v3/reports/lookup", async ({ env, url }) => { await migrate(env); const ids = (url.searchParams.get("ids") || "").split(",").filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 20); if (!ids.length) return { items: [] };
+on("GET", "/api/v3/reports", async ({ env, p, url }) => { need(p, "volunteer"); await migrate(env); await migrate33(env); await migrate34(env); const st = url.searchParams.get("status");
+  // open aid requests first (urgent), then everything by recency
+  const rows = await all(env, "SELECT * FROM reports WHERE created_at > ? " + (st ? "AND status=? " : "") + "ORDER BY CASE WHEN report_kind='aid' AND status IN ('pending','field_confirmed','flagged') THEN 0 ELSE 1 END, created_at DESC LIMIT 200", ...(st ? [ago(14 * 24 * H), st] : [ago(14 * 24 * H)]));
+  const counts = await all(env, "SELECT status, count(*) n FROM reports GROUP BY status"); const aidOpen = await one(env, "SELECT count(*) n FROM reports WHERE report_kind='aid' AND status IN ('pending','field_confirmed','flagged')"); return { items: rows.map(repV3), counts: Object.fromEntries(counts.map((c: any) => [c.status, c.n])), aid_open: aidOpen?.n || 0 }; });
+on("GET", "/api/v3/reports/lookup", async ({ env, url }) => { await migrate(env); await migrate34(env); const ids = (url.searchParams.get("ids") || "").split(",").filter((x) => /^[0-9a-f-]{36}$/.test(x)).slice(0, 20); if (!ids.length) return { items: [] };
   const rows = await all(env, "SELECT * FROM reports WHERE id IN (" + ids.map(() => "?").join(",") + ")", ...ids); return { items: rows.map((r: any) => ({ ...repV3(r), lat: +r.lat.toFixed(3), lon: +r.lon.toFixed(3) })) }; });
 on("GET", "/api/v3/reports/{id}", async ({ env, p, m }) => { await migrate(env); const r = await one(env, "SELECT * FROM reports WHERE id=?", m[1]); if (!r) throw new HttpError(404, "Laporan tidak ditemukan");
   if (!r.public_visible && (RANK[p.role] ?? 0) < RANK.volunteer) throw new HttpError(404, "Laporan tidak ditemukan"); return { ...repV3(r), timeline: await timeline(env, r.id) }; });

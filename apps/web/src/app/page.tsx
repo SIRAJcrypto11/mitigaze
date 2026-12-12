@@ -8,6 +8,7 @@ import { API_ORIGIN } from "@/lib/api";
 import { BrandMark } from "@/components/BrandMark";
 import { ProactiveChip } from "@/lib/proactive";
 import { PhotoBadge } from "@/lib/photo";
+import { openAbout } from "@/components/About";
 
 const LiveMap = dynamic(() => import("@/components/LiveMap").then((m) => m.LiveMap), { ssr: false });
 const SW = 1.5;
@@ -109,7 +110,7 @@ export default function PetaPage() {
 
       {/* top bar */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start gap-2 p-3 pt-[max(12px,env(safe-area-inset-top))] lg:right-[400px]">
-        <Link href="/" aria-label="MitiGaze" className="float pointer-events-auto flex size-11 shrink-0 items-center justify-center rounded-lg bg-surface text-ink lg:hidden"><BrandMark size={24} /></Link>
+        <button onClick={openAbout} aria-label="Tentang MitiGaze" data-testid="about-btn-map" className="float pointer-events-auto relative flex size-11 shrink-0 items-center justify-center rounded-lg bg-surface text-ink lg:hidden"><BrandMark size={24} /><span aria-hidden className="absolute -bottom-0.5 -right-0.5 flex size-4 items-center justify-center rounded-full bg-surface font-mono text-[10px] font-semibold leading-none text-muted ring-1 ring-line">i</span></button>
         <div className="pointer-events-auto relative min-w-0 flex-1 lg:max-w-md">
           <Search className="pointer-events-none absolute left-3 top-3 size-5 text-muted" strokeWidth={SW} />
           <input aria-label="Cari lokasi" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari kelurahan, kota, alamat" inputMode="search" enterKeyHint="search"
@@ -281,8 +282,12 @@ function FeatureDetail({ sel, onClose, onInspect }: { sel: Picked; onClose: () =
   else if (sel.layer === "reports") { kind = String(p.source); title = p.disaster_type ? String(p.disaster_type) : String(p.type || "laporan"); img = (p.image_url as string) || null; link = (p.url as string) || null;
     { const ty = String(p.disaster_type || p.type || "lainnya"), d = p.depth_cm != null && p.depth_cm !== "" ? Number(p.depth_cm) : null; title = (HZ_ID[ty] || ty) + (p.city ? " · " + String(p.city).replace(/w/g, (m) => m.toUpperCase()) : "");
       const impact = d == null ? "Tidak dilaporkan" : d >= 150 ? d + " cm · setinggi atap, rumah terendam" : d >= 70 ? d + " cm · setinggi dada orang dewasa" : d >= 30 ? d + " cm · selutut–sepinggang, kendaraan kecil tidak bisa lewat" : d + " cm · genangan sebatas mata kaki";
+      const aidCat = p.report_kind === "aid" ? String(p.aid_category || "") : null;
+      if (aidCat !== null) { const AL: Record<string, string> = { evakuasi: "Evakuasi", air_bersih: "Air bersih", makanan: "Makanan", medis: "Medis", pengungsian: "Pengungsian" }; kind = "Permintaan bantuan warga"; title = "Butuh bantuan · " + (AL[aidCat] || "Darurat") + (p.people_count ? " (" + p.people_count + " org)" : "");
+        rows = [["Kebutuhan", AL[aidCat] || "Bantuan darurat"], ["Warga terdampak", p.people_count ? p.people_count + " orang" : "Tidak disebut"], ["Lokasi", sel.lngLat[1].toFixed(4) + ", " + sel.lngLat[0].toFixed(4)], ["Catatan", String(p.text || "—")], ["Status", String(p.status || "—")], ["Sumber & waktu", String(p.source) + " · " + wib(String(p.created_at), true)]];
+        nf = { need: AL[aidCat] || "Bantuan darurat", follow: "Diteruskan ke antrean prioritas petugas BPBD di Ruang Operasi." }; } else {
       rows = [["Jenis", HZ_ID[ty] || ty], ["Lokasi", (p.city ? String(p.city).toLowerCase().replace(/\b\w/g, (m) => m.toUpperCase()) + " · " : "") + sel.lngLat[1].toFixed(4) + ", " + sel.lngLat[0].toFixed(4)], ["Kedalaman / dampak", impact], ["Keterangan lapangan", String(p.text || "—")], ["Status", String(p.status || p.verdict || "—")], ["Sumber & waktu", String(p.source) + (p.channel ? " (" + p.channel + ")" : "") + " · " + wib(String(p.created_at), true)]];
-      nf = needsFor(ty, d); } }
+      nf = needsFor(ty, d); } } }
   else if (sel.layer === "floods") { kind = "Genangan PetaBencana"; title = String(p.name) + ", " + p.parent; rows = [["Jenis", "Banjir (area genangan aktif)"], ["Kota", String(p.city)], ["Tingkat", p.state != null ? "Level " + p.state + " PetaBencana" : "—"], ["Sumber & waktu", "PetaBencana.id · " + wib(String(p.last_updated), true)]]; nf = needsFor("flood", p.state != null && Number(p.state) >= 3 ? 70 : 30); }
   return (
     <div className="pb-2" data-testid="feature-detail">
@@ -291,7 +296,7 @@ function FeatureDetail({ sel, onClose, onInspect }: { sel: Picked; onClose: () =
       {img && <img src={img} alt={"Pratinjau " + kind} loading="lazy" className="mt-2 max-h-48 w-full rounded-lg bg-raised object-contain" />}
       {sel.layer === "reports" && p.photo_url && <div className="mt-2" data-testid="incident-photo"><img src={API_ORIGIN + String(p.photo_url)} alt="Foto laporan warga terverifikasi" loading="lazy" className="max-h-56 w-full rounded-lg bg-ink/90 object-contain" />{p.photo_auth_status && <div className="mt-1.5"><PhotoBadge status={p.photo_auth_status as "verified_live"} score={p.photo_auth_score != null ? Number(p.photo_auth_score) : null} /></div>}</div>}
       <dl className="mt-2 text-[14px]">{rows.map(([k, v]) => <div key={k} className="flex gap-3 border-t border-line py-2 first:border-0"><dt className="w-28 shrink-0 text-[13px] text-muted">{k}</dt><dd className="min-w-0 break-words">{v}</dd></div>)}</dl>
-      {nf && <div className="mt-3 rounded-xl bg-raised px-3.5 py-3 text-[14px]" data-testid="incident-needs"><p className="text-[13px] font-semibold text-ink">Kebutuhan bantuan & tindak lanjut</p><p className="mt-1 font-medium leading-snug">{nf.need}</p><p className="mt-0.5 leading-snug text-muted">{nf.follow}</p><p className="mt-1.5 text-[12px] text-subtle">Disimpulkan dari jenis dan kedalaman yang dilaporkan, bukan permintaan resmi.</p></div>}
+      {nf && <div className="mt-3 rounded-xl bg-raised px-3.5 py-3 text-[14px]" data-testid="incident-needs"><p className="text-[13px] font-semibold text-ink">Kebutuhan bantuan & tindak lanjut</p><p className="mt-1 font-medium leading-snug">{nf.need}</p><p className="mt-0.5 leading-snug text-muted">{nf.follow}</p><p className="mt-1.5 text-[12px] text-subtle">{p.report_kind === "aid" ? "Permintaan langsung dari warga, sudah diverifikasi petugas." : "Disimpulkan dari jenis dan kedalaman yang dilaporkan, bukan permintaan resmi."}</p></div>}
       <div className="mt-2 flex flex-wrap gap-x-4">
         {sel.layer !== "sentinel" && <button onClick={() => onInspect(sel.lngLat[1], sel.lngLat[0])} data-testid="inspect-point" className="inline-flex h-11 items-center gap-1.5 text-sm font-medium text-ink"><Activity className="size-4" strokeWidth={SW} />Profil risiko & mitigasi titik ini</button>}
         {link && <a href={link} target="_blank" rel="noreferrer" className="inline-flex h-11 items-center gap-1.5 text-sm font-medium text-accent underline-offset-4 hover:underline">{sel.layer === "sentinel" ? "Buka di Copernicus Browser" : "Buka sumber"}<ExternalLink className="size-3.5" strokeWidth={SW} /></a>}
