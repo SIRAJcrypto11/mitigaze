@@ -6,6 +6,7 @@ import { Search, Layers, LocateFixed, X, ChevronUp, ExternalLink, Megaphone, Loa
 import type { Basemap, Overlay, FC, Picked } from "@/components/LiveMap";
 import { API_ORIGIN } from "@/lib/api";
 import { BrandMark } from "@/components/BrandMark";
+import { ProactiveChip } from "@/lib/proactive";
 
 const LiveMap = dynamic(() => import("@/components/LiveMap").then((m) => m.LiveMap), { ssr: false });
 const SW = 1.5;
@@ -111,6 +112,7 @@ export default function PetaPage() {
           <input aria-label="Cari lokasi" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari kelurahan, kota, alamat" inputMode="search" enterKeyHint="search"
             className="float h-11 w-full rounded-lg bg-surface pl-10 pr-9 text-base text-ink placeholder:text-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-accent" />
           {q && <button aria-label="Hapus pencarian" onClick={() => setQ("")} className="absolute right-1 top-0 flex size-11 items-center justify-center text-muted"><X className="size-4" strokeWidth={SW} /></button>}
+          {hits.length === 0 && <div className="mt-2 flex"><ProactiveChip /></div>}
           {hits.length > 0 && (
             <ul role="listbox" className="float absolute inset-x-0 top-12 max-h-80 overflow-y-auto rounded-lg bg-surface py-1">
               {hits.map((h) => <li key={h.name + h.lat}><button onClick={() => { setQ(""); setHits([]); go(h.lat, h.lon, 13); }} className="flex min-h-12 w-full flex-col items-start px-3 py-2 text-left hover:bg-raised">

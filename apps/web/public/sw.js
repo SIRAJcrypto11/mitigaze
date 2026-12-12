@@ -1,6 +1,6 @@
 /* MitiGaze service worker: app shell precache, network-first API, offline fallback, Web Push. */
-const VERSION = "mg-v3";
-const SHELL = ["/", "/alerts", "/lapor", "/saya", "/offline.html", "/manifest.webmanifest", "/icons/icon-192.png"];
+const VERSION = "mg-v31";
+const SHELL = ["/", "/alerts", "/lapor", "/saya", "/updates", "/offline.html", "/manifest.webmanifest", "/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(VERSION + "-shell").then((c) => c.addAll(SHELL).catch(() => undefined)).then(() => self.skipWaiting()));

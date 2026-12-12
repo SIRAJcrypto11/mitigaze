@@ -99,3 +99,10 @@ Rekaman QA tersimpan (diberi label `[QA-Live]`):
 - Kode akses petugas/admin/owner disimpan sebagai secret Worker `STAFF_CODE` (tidak di repo).
 - AI berjalan di Mode Resilien (rules, berbasis data) sampai gateway SNI Jaga aktif.
 - Domain `mitigaze.snishop.com` belum diarahkan (DNS tidak disentuh).
+
+## v3.1 — Mesin AI proaktif kontinu + halaman /updates (12 Des 2026, 09:06 WIB)
+
+- Edge API: Durable Object alarm tiap 15 menit (tanpa cron) menjalankan pipeline Deteksi → Telusuri → Validasi → Notifikasi (src/proactive.ts), tabel proactive_runs + proactive_advisories, endpoint GET /api/v2/proactive/feed, GET /api/v2/proactive/status, POST /api/v2/proactive/run (publik 1/10 mnt, staf 1/mnt + audit log). /api/v1/living/status kini mengisi latest_sentinel_scene.
+- Run produksi terekam: bootstrap 09:03:49 WIB (35 area, 27 anomali, 8 tervalidasi, 8 notifikasi), alarm otomatis 09:03:59 WIB (0 notifikasi ulang — dedupe), manual owner 09:07:59 WIB (1 eskalasi: Bandar Lampung Waspada → Siaga).
+- Web: /updates (banner live + timeline rilis), panel Deteksi proaktif AI di /alerts (pipeline, bukti per sumber, opt-in notifikasi browser + uji), chip AI proaktif di peta, titik unread di tab Peringatan, log pemindaian + tombol pemindaian manual di /official, pill versi di header, tautan di Profil.
+- QA live (apps/web/qa/v31.mjs): 39/39 lulus, hasil di /workspace/mitigaze-qa/v31-results.json.

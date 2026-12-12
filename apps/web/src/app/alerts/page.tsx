@@ -5,6 +5,7 @@ import { MapPin, ArrowDownRight, ArrowUpRight, ExternalLink } from "lucide-react
 import { API_ORIGIN } from "@/lib/api";
 import { jc, wib, ago, PageHead, Sec, Level, LV_RULE, TYPE_LABEL, btnPri, btnSec, type Hazards, type Area, type Lvl } from "@/lib/v3";
 import { SubscribePanel } from "@/components/SubscribePanel";
+import { ProactivePanel } from "@/lib/proactive";
 
 type Live = { location: { name: string; detail: string }; risk: { score: number; level: Lvl; label: string; computed_at: string }; ai: { headline: string; actions: string[]; mode: string } };
 const FILTERS: [string, string][] = [["aktif", "Waspada ke atas"], ["semua", "Semua area"]];
@@ -26,10 +27,11 @@ export default function AlertsPage() {
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 pb-8 pt-4 lg:px-8 lg:pt-8">
-      <PageHead kicker="Peringatan" title="Peringatan" sub="Status titik Anda dan area aktif di Indonesia. Dihitung ulang tiap 5 menit dari BMKG, Open-Meteo, GloFAS, dan PetaBencana." />
+      <PageHead kicker="Peringatan" title="Peringatan" sub="Deteksi dini AI, status titik Anda, dan area aktif di Indonesia. Semua dari data live BMKG, Open-Meteo, GloFAS, PetaBencana, dan Copernicus Sentinel." />
       {stale && <p className="mt-3 text-[13px] text-warn-ink">Mode offline. Data terakhir ditampilkan ({hz ? ago(hz.generated_at) : "—"}).</p>}
       <div className="mt-6 gap-10 lg:grid lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="min-w-0 space-y-8">
+          <ProactivePanel onShow={(a) => show(a)} />
           <Sec label="Titik Anda" id="live-status" aside={live ? "dihitung " + wib(live.risk.computed_at, false) : undefined}>
             {!live ? <div className="mt-3 space-y-2"><div className="skel h-6 w-48" /><div className="skel h-4 w-full" /></div> : (
               <div className={"mt-3 border-l-[3px] pl-3 " + LV_RULE[live.risk.level]}>

@@ -1,6 +1,7 @@
 // D1-compatible shim over a SQLite-backed Durable Object (free Workers plan). The account's free D1 quota is fully used by other
 // projects, so MitiGaze keeps its data in one Durable Object ("MitiStore") with the exact same SQL schema (schema.sql).
 import { DurableObject } from "cloudflare:workers";
+import { proactiveRun, PERIOD_MS } from "./proactive";
 
 const SCHEMA: string[] = [
  "CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, role TEXT NOT NULL, display_name TEXT, email_hash TEXT, created_at TEXT NOT NULL)",
@@ -23,7 +24,11 @@ const SCHEMA: string[] = [
  "CREATE TABLE IF NOT EXISTS recovery (adm4 TEXT, status TEXT, notes TEXT, updated_at TEXT)",
  "CREATE TABLE IF NOT EXISTS ai_overrides (adm4 TEXT, risk_level TEXT, note TEXT, created_at TEXT)",
  "CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT, at TEXT)",
- "CREATE TABLE IF NOT EXISTS audit_log (id TEXT PRIMARY KEY, actor_id TEXT, role TEXT, action TEXT, target TEXT, details TEXT, created_at TEXT)"
+ "CREATE TABLE IF NOT EXISTS audit_log (id TEXT PRIMARY KEY, actor_id TEXT, role TEXT, action TEXT, target TEXT, details TEXT, created_at TEXT)",
+ "CREATE TABLE IF NOT EXISTS proactive_runs (id TEXT PRIMARY KEY, started_at TEXT NOT NULL, finished_at TEXT, trigger_type TEXT, regions_scanned INTEGER, anomalies_detected INTEGER, validated_count INTEGER, notifications_emitted INTEGER, next_run_at TEXT, pipeline_trace_json TEXT, engine_mode TEXT, status TEXT)",
+ "CREATE INDEX IF NOT EXISTS idx_prun ON proactive_runs(started_at)",
+ "CREATE TABLE IF NOT EXISTS proactive_advisories (id TEXT PRIMARY KEY, run_id TEXT, region_name TEXT, province TEXT, lat REAL, lon REAL, severity TEXT, status TEXT, stage_summary_json TEXT, headline TEXT, preventive_action TEXT, evidence_sources_json TEXT, confidence_score INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, fingerprint TEXT, notified_at TEXT, corroboration TEXT)",
+ "CREATE INDEX IF NOT EXISTS idx_padv ON proactive_advisories(fingerprint, updated_at)"
 ];
 type Q = { sql: string; params: unknown[] };
 const clean = (v: unknown) => (v === undefined ? null : typeof v === "boolean" ? (v ? 1 : 0) : v);
@@ -38,9 +43,34 @@ export class MitiStore extends DurableObject {
     const results = c.toArray();
     return { results, meta: { changes: c.rowsWritten } };
   }
+  // ---- Proactive AI engine: autonomous every 15 min via storage alarm (no cron triggers) ----
+  private running: Promise<any> | null = null;
+  private localEnv() { const self = this; return { ...(this.env as any), DB: { prepare: (sql: string) => new LocalStmt(self, sql), batch: async (s: LocalStmt[]) => self.batch(s.map((x) => ({ sql: x.sql, params: x.params }))) } }; }
+  async ensureAlarm() { const a = await this.ctx.storage.getAlarm(); if (a == null) { const at = Date.now() + 10_000; await this.ctx.storage.setAlarm(at); return at; } return a; }
+  async alarmAt() { return await this.ctx.storage.getAlarm(); }
+  async runProactive(trigger: string) {
+    if (this.running) return { ok: true, joined: true, ...(await this.running) };
+    const next = Date.now() + PERIOD_MS;
+    this.running = (async () => { try { return await proactiveRun(this.localEnv(), { waitUntil: (p: Promise<unknown>) => this.ctx.waitUntil(p), passThroughOnException() {} }, trigger, next); } finally { this.running = null; } })();
+    return await this.running;
+  }
+  async alarm() {
+    const next = Date.now() + PERIOD_MS;
+    try { await this.ctx.storage.setAlarm(next); } catch {}
+    try { await this.runProactive("alarm"); } catch {}
+    try { const a = await this.ctx.storage.getAlarm(); if (a == null || a < Date.now()) await this.ctx.storage.setAlarm(Date.now() + PERIOD_MS); } catch {}
+  }
   batch(qs: Q[]) { return this.ctx.storage.transactionSync(() => qs.map((x) => this.q(x.sql, x.params))); }
 }
 
+class LocalStmt {
+  constructor(private store: MitiStore, public sql: string, public params: unknown[] = []) {}
+  bind(...p: unknown[]) { return new LocalStmt(this.store, this.sql, p); }
+  async all() { return this.store.q(this.sql, this.params); }
+  async first() { return this.store.q(this.sql, this.params).results[0] ?? null; }
+  async run() { return { success: true, meta: this.store.q(this.sql, this.params).meta }; }
+}
+export function storeStub(ns: DurableObjectNamespace): any { return ns.get(ns.idFromName("mitigaze-main")); }
 class Stmt {
   constructor(private stub: any, public sql: string, public params: unknown[] = []) {}
   bind(...p: unknown[]) { return new Stmt(this.stub, this.sql, p); }

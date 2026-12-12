@@ -3,7 +3,8 @@ import {
   Env, KELS, KMAP, HOTSPOTS, EVAC, LEVEL_NUM, LEVEL_LABEL, STARTED, H, now, ago, uid, all, one, run, kvGet, kvSet, haversine, nearestKel, circle, pointInRing, minDistToRing, ringOf,
   quakes, weather, fetchJson, stacSearch, floodPolygon, seedHistory, activePolygons, computeRisk, areaStatus, deescalate, brief, compact, assessReport, dailyInsight, aiStatus, aiCfg, breakers, HttpError, centroidOf,
 } from "./core";
-import { shim } from "./db";
+import { shim, storeStub } from "./db";
+import { proactiveFeed, proactiveStatus } from "./proactive";
 import { quakesV2, floodsV2, sentinelV2, searchV2, pointV2, listReportsV2, purgeSynthetic } from "./live";
 import { RANK, ROLE_LABEL, hazards, briefing, crosscheck, repV3, triage, timeline, audit as audit3, auditList, migrate } from "./ops";
 export { MitiStore } from "./db";
@@ -85,13 +86,14 @@ async function autoAlertFromRisk(env: Env, adm4: string, risk: any, poly: any) {
 async function livingSnapshot(env: Env) {
   const bm = await one(env, "SELECT max(fetched_at) t FROM forecasts WHERE source='bmkg'"), q = await kvGet(env, "v2:quakes");
   const bmkgLast = [bm?.t, q?.at].filter(Boolean).sort().pop() || null;
-  const sc = await one(env, "SELECT max(at) t FROM kv WHERE k LIKE 'v2:stac:%'"), latest: any = null;
+  const sc = await one(env, "SELECT max(at) t FROM kv WHERE k LIKE 'v2:stac%'"); let latest: any = null;
+  try { for (const r of await all(env, "SELECT v FROM kv WHERE k LIKE 'v2:stac%' ORDER BY at DESC LIMIT 12")) { const v = JSON.parse(r.v); for (const f of v?.features || []) { const d = f.properties?.datetime; if (d && (!latest || d > latest.acquired_at)) latest = { id: f.id, acquired_at: d, mission: f.properties.mission || (/sentinel-1|^S1/i.test(String(f.collection || f.id)) ? "S1" : "S2"), platform: f.properties.platform || null }; } } } catch {}
   const loop = await kvGet(env, "hb:living_loop");
   const act = await all(env, "SELECT level, count(*) n FROM alerts WHERE ends_at IS NULL OR ends_at > ? GROUP BY level", now());
   const ver = await one(env, "SELECT count(*) n FROM reports WHERE status='verified' AND created_at > ?", ago(24 * H)), pend = await one(env, "SELECT count(*) n FROM reports WHERE status='pending'");
   const fl = await activePolygons(env), ai = aiStatus(env);
   const state = (t: string | null, warn: number, bad: number, name: string) => (breakers[name] && Date.now() < breakers[name].open_until ? "merah" : !t ? "kuning" : Date.now() - Date.parse(t) <= warn ? "hijau" : Date.now() - Date.parse(t) <= bad ? "kuning" : "merah");
-  return { heartbeat_at: now(), uptime_s: Math.floor((Date.now() - (bootAt || Date.now())) / 1000), runtime: "cloudflare-worker", loop: loop ? { last_run: loop.at, last_ok: loop.v.ok ? loop.at : null, details: loop.v } : null,
+  return { latest_sentinel_scene: latest, heartbeat_at: now(), uptime_s: Math.floor((Date.now() - (bootAt || Date.now())) / 1000), runtime: "cloudflare-worker", loop: loop ? { last_run: loop.at, last_ok: loop.v.ok ? loop.at : null, details: loop.v } : null,
     sources: [{ key: "bmkg", label: "BMKG", last_sync: bmkgLast, state: state(bmkgLast, 3 * H, 24 * H, "bmkg_tews") },
       { key: "sentinel", label: "Sentinel-1/2", last_sync: sc?.t || null, latest_scene: latest?.id || null, latest_acquired: latest?.acquired_at || null, state: state(sc?.t || null, 12 * H, 48 * H, "cdse_stac") },
       { key: "ai", label: "AI", last_sync: ai.stats.last_call_at, mode: ai.mode, state: ai.mode === "gateway_live" ? "hijau" : "kuning", note: ai.label }],
@@ -366,6 +368,22 @@ async function createReport3(env: Env, req: Request, ctx: ExecutionContext, p: {
   let check: any = null; try { check = await crosscheck(env, ctx, row); } catch {}
   return { ...repV3({ ...row, ai: check ? JSON.stringify(check) : null }), text: desc, status_text: "menunggu verifikasi" };
 }
+// ---------- v3.1 proactive AI engine ----------
+on("GET", "/api/v2/proactive/feed", async ({ env, url }) => { const st = storeStub(env.STORE); const at = await st.ensureAlarm(); let f = await proactiveFeed(env, url.searchParams.get("since"), at);
+  if (!f.latest_run) { await st.runProactive("bootstrap"); f = await proactiveFeed(env, url.searchParams.get("since"), await st.alarmAt()); } return f; });
+on("GET", "/api/v2/proactive/status", async ({ env }) => { const st = storeStub(env.STORE); return proactiveStatus(env, await st.ensureAlarm()); });
+const runRL = { at: 0 };
+on("POST", "/api/v2/proactive/run", async ({ env, p }) => {
+  const st = storeStub(env.STORE); const staff = (RANK[p.role] ?? 0) >= RANK.official;
+  const last = await one(env, "SELECT started_at FROM proactive_runs ORDER BY started_at DESC LIMIT 1");
+  const age = last ? Date.now() - Date.parse(last.started_at) : Infinity;
+  if (!staff && age < 10 * 60_000) throw new HttpError(429, "Pemindaian terakhir " + Math.round(age / 60000) + " menit lalu. Pemindaian manual publik dibatasi 1 per 10 menit; mesin tetap berjalan otomatis tiap 15 menit.");
+  if (staff && Date.now() - runRL.at < 60_000) throw new HttpError(429, "Tunggu 1 menit antar pemindaian manual.");
+  runRL.at = Date.now(); await st.ensureAlarm();
+  const r = await st.runProactive(staff ? "manual:" + p.role : "manual:publik");
+  if (staff) await audit3(env, p, "proactive.run", r.id || "-", { anomalies: r.anomalies_detected, validated: r.validated_count, emitted: r.notifications_emitted });
+  return { ...r, next_run_at: (await st.alarmAt()) ? new Date(await st.alarmAt()).toISOString() : null };
+});
 on("GET", "/api/v3/hazards", async ({ env, ctx }) => hazards(env, ctx));
 on("GET", "/api/v3/briefing", async ({ env, ctx }) => briefing(env, ctx));
 on("GET", "/api/v3/reports", async ({ env, p, url }) => { need(p, "volunteer"); await migrate(env); const st = url.searchParams.get("status");
@@ -395,11 +413,12 @@ function respond(env: Env, req: Request, data: unknown, status = 200, extra: Rec
   return new Response(status === 204 ? null : JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Correlation-ID": cid, "X-Request-ID": cid, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin", "X-Frame-Options": "DENY", ...corsHeaders(env, req), ...extra } });
 }
 
-let lastLoop = 0, bootAt = 0;
+let lastLoop = 0, bootAt = 0, alarmChecked = false;
 export default {
   async fetch(req: Request, env0: Env, ctx: ExecutionContext) {
     const env: Env = { ...env0, DB: shim(env0.STORE) };
     if (!bootAt) bootAt = Date.now();
+    if (!alarmChecked) { alarmChecked = true; ctx.waitUntil(storeStub(env0.STORE).ensureAlarm().catch(() => { alarmChecked = false; })); }
     const url = new URL(req.url);
     if (req.method === "OPTIONS") return respond(env, req, null, 204);
     if (url.pathname === "/") return respond(env, req, { service: "MitiGaze edge API", docs: "/health/deep", contract: "/api/v1/*" });
@@ -411,7 +430,7 @@ export default {
         let cached: any; const body = async () => (cached ??= await req.json().catch(() => ({})));
         const data = await h({ ctx, env, req, url, p, m, body });
         if (Date.now() - lastLoop > 15 * 60_000) { lastLoop = Date.now(); ctx.waitUntil(livingLoop(env).catch(() => undefined)); }
-        const v2get = req.method === "GET" && url.pathname.startsWith("/api/v2/");
+        const v2get = req.method === "GET" && url.pathname.startsWith("/api/v2/") && !url.pathname.startsWith("/api/v2/proactive");
         return respond(env, req, data, req.method === "POST" && /reports$|family$|locations$|override$/.test(url.pathname) ? 201 : 200, v2get ? { "Cache-Control": url.pathname.endsWith("/reports") ? "no-store" : "public, max-age=20, stale-while-revalidate=120" } : {});
       } catch (e: any) {
         if (e instanceof HttpError) return respond(env, req, { detail: ERR[e.status] && e.status === 500 ? ERR[500] : e.message, message: e.message }, e.status, e.status === 429 ? { "Retry-After": "60" } : {});

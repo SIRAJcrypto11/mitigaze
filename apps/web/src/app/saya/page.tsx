@@ -77,6 +77,9 @@ export default function SayaPage() {
             </div>
             <div className="mt-2" data-testid="lowdata"><Toggle checked={low} onChange={(v) => { setLow(v); localStorage.setItem("mg:lowdata", v ? "1" : "0"); }} label="Hemat data" sub="Radar dan citra dimuat saat dibuka saja." /></div>
           </Sec>
+          <Sec label="Tentang aplikasi" id="about">
+            <Link href="/updates" data-testid="updates-link" className="mt-1 flex min-h-14 items-center justify-between gap-3 py-2 hover:bg-raised/60"><span className="min-w-0"><span className="block text-[15px] font-medium">Pembaruan</span><span className="block text-[12px] text-muted">Versi live v3.1 · mesin AI proaktif kontinu · riwayat rilis</span></span><span className="shrink-0 font-mono text-[12px] text-accent">v3.1 →</span></Link>
+          </Sec>
           <Sec label="Privasi">
             <p className="mt-3 text-[14px] text-muted">Laporan tanpa nama. Koordinat publik dibulatkan ±100 m di daftar status. Lokasi pantauan hanya dipakai untuk geofence.</p>
             {signedIn && <button onClick={() => setConfirm(true)} className={btn2}>Hapus akun dan data</button>}

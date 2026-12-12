@@ -8,6 +8,7 @@ import { BrandMark, Wordmark } from "./BrandMark";
 import { SW } from "./ui";
 import { LivingPulse } from "./living";
 import { timeAgo } from "@/lib/api";
+import { startProactiveWatcher, useProactive, optedIn, showProactiveNotification } from "@/lib/proactive";
 
 const NAV = [
   { href: "/", label: "Peta", icon: Map },
@@ -31,9 +32,15 @@ export function AttributionBar() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const { online, toasts, role, userName } = useApp();
+  const { online, toasts, role, userName, toast } = useApp();
   const showOfficial = RANK[role] >= RANK.volunteer;
   const isMap = path === "/";
+  const { unread } = useProactive();
+  useEffect(() => { startProactiveWatcher((fresh) => {
+    const top = fresh[0]; if (!top) return;
+    if (optedIn()) fresh.slice(0, 3).forEach((a) => showProactiveNotification(a));
+    toast("AI proaktif · " + top.severity_label + " " + top.region_name + (fresh.length > 1 ? " +" + (fresh.length - 1) + " deteksi baru" : ": " + top.headline.split(" — ")[1]), "info");
+  }); }, [toast]);
   const lastSync = typeof window !== "undefined" ? localStorage.getItem("mg:last-sync") : null;
 
   useEffect(() => {
@@ -50,12 +57,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-[90] focus:m-2 focus:rounded-md focus:bg-surface focus:p-3">Lewati ke konten</a>
       {/* Desktop rail */}
       <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col border-r border-line bg-canvas lg:flex">
-        <Link href="/" className="flex h-14 items-center gap-2.5 border-b border-line px-4"><BrandMark size={26} /><Wordmark /></Link>
+        <div className="flex h-14 items-center justify-between border-b border-line px-4"><Link href="/" className="flex items-center gap-2.5"><BrandMark size={26} /><Wordmark /></Link><Link href="/updates" data-testid="version-pill" aria-label="Pembaruan v3.1" className={"motion rounded-full px-2 py-0.5 font-mono text-[11px] ring-1 ring-inset ring-line hover:bg-raised " + (path.startsWith("/updates") ? "text-accent" : "text-muted")}>v3.1</Link></div>
         <nav className="flex-1 space-y-0.5 p-2" aria-label="Navigasi utama">
           {items.map(({ href, label, icon: Icon }) => (
             <Link key={href} href={href} aria-current={active(href) ? "page" : undefined}
               className={"motion flex h-11 items-center gap-3 rounded-md px-3 text-sm " + (active(href) ? "bg-raised font-medium text-ink" : "text-muted hover:bg-surface hover:text-ink")}>
-              <Icon className={"size-5 " + (active(href) ? "text-accent" : "")} strokeWidth={SW} />{label === "Ops" ? "Ruang operasi" : label}
+              <span className="relative"><Icon className={"size-5 " + (active(href) ? "text-accent" : "")} strokeWidth={SW} />{href === "/alerts" && unread > 0 && <span data-testid="unread-dot" aria-label={unread + " deteksi baru"} className="absolute -right-1 -top-0.5 size-2 rounded-full bg-danger-dot ring-2 ring-canvas" />}</span>{label === "Ops" ? "Ruang operasi" : label}
             </Link>
           ))}
         </nav>
@@ -70,7 +77,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* Mobile header */}
         <header className={"sticky top-0 z-40 h-12 items-center justify-between border-b border-line bg-canvas px-3 lg:hidden " + (isMap ? "hidden" : "flex")}>
           <Link href="/" className="flex items-center gap-2"><BrandMark size={22} /><Wordmark /></Link>
-          {online ? <LivingPulse variant="inline" /> : <span className="flex items-center gap-2 text-xs text-muted"><span className="size-2 rounded-full bg-danger-dot" />Offline</span>}
+          <div className="flex items-center gap-3"><Link href="/updates" data-testid="version-pill-m" className="flex h-11 items-center font-mono text-[11px] text-muted"><span className="rounded-full px-2 py-0.5 ring-1 ring-inset ring-line">v3.1</span></Link>{online ? <LivingPulse variant="inline" /> : <span className="flex items-center gap-2 text-xs text-muted"><span className="size-2 rounded-full bg-danger-dot" />Offline</span>}</div>
         </header>
         {!online && (
           <div role="status" data-testid="offline-banner" className="flex items-center gap-2 border-b border-line bg-raised px-3 py-2 text-sm text-warning">
@@ -89,7 +96,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {items.map(({ href, label, icon: Icon }) => (
             <Link key={href} href={href} aria-current={active(href) ? "page" : undefined}
               className={"motion flex flex-1 flex-col items-center justify-center gap-0.5 text-[12px] " + (active(href) ? "font-medium text-ink" : "text-muted")}>
-              <Icon className={"size-6 " + (active(href) ? "text-accent" : "")} strokeWidth={SW} />{label}
+              <span className="relative"><Icon className={"size-6 " + (active(href) ? "text-accent" : "")} strokeWidth={SW} />{href === "/alerts" && unread > 0 && <span data-testid="unread-dot-m" aria-label={unread + " deteksi baru"} className="absolute -right-1 -top-0.5 size-2.5 rounded-full bg-danger-dot ring-2 ring-canvas" />}</span>{label}
             </Link>
           ))}
         </div>
