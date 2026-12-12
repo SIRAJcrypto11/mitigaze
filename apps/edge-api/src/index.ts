@@ -4,6 +4,7 @@ import {
   quakes, weather, fetchJson, stacSearch, floodPolygon, seedHistory, activePolygons, computeRisk, areaStatus, deescalate, brief, compact, assessReport, dailyInsight, aiStatus, aiCfg, breakers, HttpError, centroidOf,
 } from "./core";
 import { shim } from "./db";
+import { quakesV2, floodsV2, sentinelV2, searchV2, pointV2, listReportsV2, createReportV2, purgeSynthetic } from "./live";
 export { MitiStore } from "./db";
 
 const ATTR: Record<string, string> = { flood: "Citra banjir: Sentinel-1 (ESA/Copernicus)", bmkg: "Data cuaca & gempa: BMKG", osm: "Peta dasar: © OpenStreetMap contributors" };
@@ -82,9 +83,9 @@ async function autoAlertFromRisk(env: Env, adm4: string, risk: any, poly: any) {
 }
 
 async function livingSnapshot(env: Env) {
-  const bm = await one(env, "SELECT max(fetched_at) t FROM forecasts WHERE source='bmkg'"), q = await kvGet(env, "bmkg:gempaterkini");
+  const bm = await one(env, "SELECT max(fetched_at) t FROM forecasts WHERE source='bmkg'"), q = await kvGet(env, "v2:quakes");
   const bmkgLast = [bm?.t, q?.at].filter(Boolean).sort().pop() || null;
-  const sc = await one(env, "SELECT max(fetched_at) t FROM scenes"), latest = await one(env, "SELECT id, acquired_at FROM scenes ORDER BY acquired_at DESC LIMIT 1");
+  const sc = await one(env, "SELECT max(at) t FROM kv WHERE k LIKE 'v2:stac:%'"), latest: any = null;
   const loop = await kvGet(env, "hb:living_loop");
   const act = await all(env, "SELECT level, count(*) n FROM alerts WHERE ends_at IS NULL OR ends_at > ? GROUP BY level", now());
   const ver = await one(env, "SELECT count(*) n FROM reports WHERE status='verified' AND created_at > ?", ago(24 * H)), pend = await one(env, "SELECT count(*) n FROM reports WHERE status='pending'");
@@ -92,7 +93,7 @@ async function livingSnapshot(env: Env) {
   const state = (t: string | null, warn: number, bad: number, name: string) => (breakers[name] && Date.now() < breakers[name].open_until ? "merah" : !t ? "kuning" : Date.now() - Date.parse(t) <= warn ? "hijau" : Date.now() - Date.parse(t) <= bad ? "kuning" : "merah");
   return { heartbeat_at: now(), uptime_s: Math.floor((Date.now() - (bootAt || Date.now())) / 1000), runtime: "cloudflare-worker", loop: loop ? { last_run: loop.at, last_ok: loop.v.ok ? loop.at : null, details: loop.v } : null,
     sources: [{ key: "bmkg", label: "BMKG", last_sync: bmkgLast, state: state(bmkgLast, 3 * H, 24 * H, "bmkg_tews") },
-      { key: "sentinel", label: "Sentinel-1", last_sync: sc?.t || null, latest_scene: latest?.id || null, latest_acquired: latest?.acquired_at || null, state: state(sc?.t || null, 12 * H, 48 * H, "cdse_stac") },
+      { key: "sentinel", label: "Sentinel-1/2", last_sync: sc?.t || null, latest_scene: latest?.id || null, latest_acquired: latest?.acquired_at || null, state: state(sc?.t || null, 12 * H, 48 * H, "cdse_stac") },
       { key: "ai", label: "AI", last_sync: ai.stats.last_call_at, mode: ai.mode, state: ai.mode === "gateway_live" ? "hijau" : "kuning", note: ai.label }],
     ai: { mode: ai.mode, label: ai.label, model: ai.model }, active_alerts: Object.fromEntries(act.map((r) => [r.level, r.n])), active_alerts_total: act.reduce((s, r) => s + r.n, 0),
     verified_reports_24h: ver?.n || 0, pending_reports: pend?.n || 0, flood_polygons_72h: { n: fl.length, area_km2: +fl.reduce((s, p) => s + p.area_km2, 0).toFixed(2) }, delivery_success_24h: null, dlq_size: 0,
@@ -101,19 +102,12 @@ async function livingSnapshot(env: Env) {
 
 async function livingLoop(env: Env) {
   const det: any = { ok: true };
-  try {
-    await seedHistory(env);
-    for (const a of Object.values(HOTSPOTS)) await computeRisk(env, a, true, false);
-    det.risk_recomputed = 4;
-    const last = await kvGet(env, "hb:cdse_sync");
-    if (!last || Date.now() - Date.parse(last.at) > 6 * H) { const k = KMAP.get(HOTSPOTS.jakarta)!; try { det.stac_scenes = (await stacSearch(env, [k.lon - 0.02, k.lat - 0.02, k.lon + 0.02, k.lat + 0.02], 14, 3)).length; } catch (e: any) { det.stac_error = String(e?.message).slice(0, 60); } }
-    try { await quakes(env, "gempaterkini"); } catch { det.bmkg_error = true; }
-  } catch (e: any) { det.ok = false; det.error = String(e?.message).slice(0, 80); }
+  try { await purgeSynthetic(env); const t = await quakes(env, "autogempa"); det.bmkg = t.meta.cache; } catch (e: any) { det.ok = false; det.error = String(e?.message).slice(0, 80); }
   await kvSet(env, "hb:living_loop", det);
 }
 
 // ---------- router ----------
-type Ctx = { env: Env; req: Request; url: URL; p: { user_id: string | null; role: string }; m: RegExpMatchArray; body: () => Promise<any> };
+type Ctx = { ctx: ExecutionContext; env: Env; req: Request; url: URL; p: { user_id: string | null; role: string }; m: RegExpMatchArray; body: () => Promise<any> };
 const routes: [string, RegExp, (c: Ctx) => Promise<any>][] = [];
 const on = (method: string, path: string, h: (c: Ctx) => Promise<any>) => routes.push([method, new RegExp("^" + path.replace(/\{(\w+)\}/g, "([^/]+)") + "/?$"), h]);
 
@@ -121,10 +115,10 @@ on("GET", "/health", async () => ({ status: "ok", service: "mitigaze-api", runti
 on("GET", "/health/deep", async ({ env }) => {
   const check = async (name: string, f: () => Promise<unknown>) => { const t0 = Date.now(); try { const detail = await f(); return { name, ok: true, latency_ms: Date.now() - t0, detail }; } catch (e: any) { return { name, ok: false, latency_ms: Date.now() - t0, error: String(e?.message || e).slice(0, 120) }; } };
   const checks = await Promise.all([
-    check("d1", async () => (await one(env, "SELECT count(*) n FROM polygons")).n + " polygons"),
+    check("d1", async () => (await one(env, "SELECT count(*) n FROM reports")).n + " laporan warga"),
     check("geofence", async () => haversine(-6.2088, 106.8456, -6.2088, 106.8456 + 0.0179) < 2000),
     check("bmkg", async () => { const q = await quakes(env, "autogempa"); return q.meta.cache + " · M" + q.items[0]?.magnitude; }),
-    check("cdse_stac", async () => { const s = await one(env, "SELECT max(fetched_at) t FROM scenes"); if (!s?.t) throw new Error("belum ada scene"); return s.t; }),
+    check("cdse_stac", async () => { const k = await one(env, "SELECT max(at) t, count(*) n FROM kv WHERE k LIKE 'v2:stac:%'"); if (!k?.t) throw new Error("belum ada scene"); return k.t + " · " + k.n + " cache area"; }),
     check("ai_layer", async () => aiStatus(env).label),
   ]);
   const crit = checks.filter((c) => ["d1", "geofence"].includes(c.name));
@@ -185,7 +179,8 @@ on("GET", "/api/v1/satellite/scenes", async ({ env, url }) => {
   try { const scenes = await stacSearch(env, bb, Math.min(30, Number(url.searchParams.get("days")) || 12), 20); return { source: "cdse-stac-live", count: scenes.length, scenes, attribution: "Contains modified Copernicus Sentinel data (ESA/Copernicus)" }; }
   catch (e: any) { const rows = await all(env, "SELECT id, acquired_at, orbit orbit_direction, polarization FROM scenes ORDER BY acquired_at DESC LIMIT 20"); return { source: "cache", delayed: true, notice: "Data satelit tertunda", error: String(e?.message).slice(0, 60), count: rows.length, scenes: rows }; }
 });
-on("POST", "/api/v1/satellite/trigger-demo-scene", async ({ env, body }) => {
+on("POST", "/api/v1/satellite/trigger-demo-scene", async () => { throw new HttpError(410, "Simulasi dinonaktifkan. MitiGaze kini hanya menampilkan data live."); });
+on("POST", "/api/v1/satellite/trigger-demo-scene-legacy", async ({ env, body }) => {
   const t0 = Date.now(); const b = await body();
   const adm4 = b.adm4 || HOTSPOTS[String(b.hotspot || "jakarta").toLowerCase()]; const k = adm4 && KMAP.get(adm4);
   if (!k) throw new HttpError(422, "hotspot tidak dikenal; pilih " + Object.keys(HOTSPOTS).join(", ") + " atau kirim adm4");
@@ -335,6 +330,16 @@ on("GET", "/api/v1/official/evacuation-points", async () => ({ items: Object.ent
 on("GET", "/api/v1/official/dlq", async ({ p }) => { need(p, "official"); return { items: [], count: 0 }; });
 on("GET", "/api/v1/admin/users", async ({ env, p }) => { need(p, "admin"); return { items: await all(env, "SELECT id, role, display_name, created_at FROM users ORDER BY created_at DESC LIMIT 200") }; });
 
+
+// ---------- v2: live-only data ----------
+on("GET", "/api/v2/quakes", async ({ env, ctx }) => { const h = await quakesV2(env, ctx); return { items: h.data, fetched_at: new Date(h.at).toISOString(), cache: h.cache, source: "BMKG (autogempa, gempaterkini, gempadirasakan)" }; });
+on("GET", "/api/v2/floods", async ({ env, ctx }) => { const h = await floodsV2(env, ctx); return { ...h.data, fetched_at: new Date(h.at).toISOString(), cache: h.cache, source: "PetaBencana.id (CC BY-NC-SA)" }; });
+on("GET", "/api/v2/sentinel", async ({ env, ctx, url }) => { const b = (url.searchParams.get("bbox") || "104,-8,108,-4").split(",").map(Number); if (b.length !== 4 || b.some((x) => !Number.isFinite(x))) throw new HttpError(422, "bbox tidak valid"); const h = await sentinelV2(env, ctx, b); return { ...h.data, fetched_at: new Date(h.at).toISOString(), cache: h.cache, source: "Copernicus Data Space Ecosystem STAC" }; });
+on("GET", "/api/v2/search", async ({ env, ctx, url }) => searchV2(env, ctx, url.searchParams.get("q") || ""));
+on("GET", "/api/v2/point", async ({ env, ctx, url }) => pointV2(env, ctx, Number(url.searchParams.get("lat")), Number(url.searchParams.get("lon"))));
+on("GET", "/api/v2/reports", async ({ env }) => listReportsV2(env));
+on("POST", "/api/v2/reports", async ({ env, req, body }) => createReportV2(env, req, await body()));
+
 // ---------- fetch / CORS / errors ----------
 function corsHeaders(env: Env, req: Request): Record<string, string> {
   const o = req.headers.get("origin") || ""; const list = (env.CORS_ORIGINS || "").split(",").map((s) => s.trim());
@@ -360,9 +365,10 @@ export default {
       try {
         const p = await principal(env, req);
         let cached: any; const body = async () => (cached ??= await req.json().catch(() => ({})));
-        const data = await h({ env, req, url, p, m, body });
-        if (req.method === "GET" && Date.now() - lastLoop > 15 * 60_000) { lastLoop = Date.now(); ctx.waitUntil(livingLoop(env).catch(() => undefined)); }
-        return respond(env, req, data, req.method === "POST" && /reports$|family$|locations$|override$/.test(url.pathname) ? 201 : 200);
+        const data = await h({ ctx, env, req, url, p, m, body });
+        if (Date.now() - lastLoop > 15 * 60_000) { lastLoop = Date.now(); ctx.waitUntil(livingLoop(env).catch(() => undefined)); }
+        const v2get = req.method === "GET" && url.pathname.startsWith("/api/v2/");
+        return respond(env, req, data, req.method === "POST" && /reports$|family$|locations$|override$/.test(url.pathname) ? 201 : 200, v2get ? { "Cache-Control": url.pathname.endsWith("/reports") ? "no-store" : "public, max-age=20, stale-while-revalidate=120" } : {});
       } catch (e: any) {
         if (e instanceof HttpError) return respond(env, req, { detail: ERR[e.status] && e.status === 500 ? ERR[500] : e.message, message: e.message }, e.status, e.status === 429 ? { "Retry-After": "60" } : {});
         console.error("unhandled", url.pathname, String(e?.message || e).slice(0, 200));

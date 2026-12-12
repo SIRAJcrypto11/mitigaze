@@ -11,12 +11,12 @@ import { timeAgo } from "@/lib/api";
 
 const NAV = [
   { href: "/", label: "Peta", icon: Map },
-  { href: "/alerts", label: "Alert", icon: Bell },
-  { href: "/lapor", label: "Laporan", icon: Megaphone },
+  { href: "/alerts", label: "Peringatan", icon: Bell },
+  { href: "/lapor", label: "Lapor", icon: Megaphone },
   { href: "/saya", label: "Profil", icon: User },
 ];
 
-export const ATTRIBUTION = "Citra banjir: Sentinel-1 (ESA/Copernicus) · Data cuaca & gempa: BMKG · Peta dasar: OpenStreetMap";
+export const ATTRIBUTION = "Data: BMKG · Open-Meteo · GloFAS · PetaBencana.id · Copernicus Sentinel · RainViewer · Peta: OpenStreetMap, CARTO, Esri";
 export const DISCLAIMER = "MitiGaze bukan pengganti peringatan resmi BMKG/BNPB/BPBD.";
 
 export function AttributionBar() {
@@ -68,7 +68,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile header */}
-        <header className="sticky top-0 z-40 flex h-12 items-center justify-between border-b border-line bg-canvas/95 px-3 backdrop-blur lg:hidden">
+        <header className={"sticky top-0 z-40 h-12 items-center justify-between border-b border-line bg-canvas px-3 lg:hidden " + (isMap ? "hidden" : "flex")}>
           <Link href="/" className="flex items-center gap-2"><BrandMark size={22} /><Wordmark /></Link>
           {online ? <LivingPulse variant="inline" /> : <span className="flex items-center gap-2 text-xs text-muted"><span className="size-2 rounded-full bg-danger-dot" />Offline</span>}
         </header>
@@ -80,7 +80,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main id="main" className={"flex min-h-0 flex-1 flex-col " + (isMap ? "" : "pb-[calc(var(--nav-h)+var(--safe-b))] lg:pb-0")}>
           {children}
         </main>
-        <div className={isMap ? "hidden lg:block" : "mb-[calc(var(--nav-h)+var(--safe-b))] lg:mb-0"}><AttributionBar /></div>
+        {!isMap && <div className="mb-[calc(var(--nav-h)+var(--safe-b))] lg:mb-0"><AttributionBar /></div>}
       </div>
 
       {/* Mobile bottom nav */}

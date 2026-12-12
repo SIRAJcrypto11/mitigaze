@@ -1,253 +1,249 @@
 "use client";
-import type * as GeoJSON from "geojson";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Search, Layers, Satellite, Activity, X, Megaphone, CheckCircle2, Circle, Loader2, MapPin } from "lucide-react";
-import { MapView, type LayerKey, type MapHandle, type Selection } from "@/components/MapView";
-import { RiskPanel } from "@/components/RiskPanel";
-import { AIInsightCard, AreaStatusBar, CrisisBanner, type AreaStatus } from "@/components/living";
-import { Button, Notice, Sheet, StatusDot, SW, inputCls } from "@/components/ui";
-import { ATTRIBUTION, DISCLAIMER } from "@/components/AppShell";
-import { api, ApiError, fmtWib, timeAgo, type Kelurahan, type Quake, type Risk, type Level } from "@/lib/api";
-import { useApp } from "@/lib/store";
+import { Search, Layers, LocateFixed, X, ChevronUp, ExternalLink, Megaphone, Loader2 } from "lucide-react";
+import type { Basemap, Overlay, FC, Picked } from "@/components/LiveMap";
+import { API_ORIGIN } from "@/lib/api";
+import { BrandMark } from "@/components/BrandMark";
 
-const PILLS: { key: LayerKey; label: string }[] = [
-  { key: "flood", label: "Banjir satelit" }, { key: "reports", label: "Laporan" }, { key: "earthquakes", label: "Gempa" },
-  { key: "evacuation", label: "Evakuasi" }, { key: "risk-zones", label: "Zona risiko" },
-];
-const HOTSPOTS = [
-  { key: "jakarta", label: "Kampung Melayu, Jakarta Timur", adm4: "31.75.03.1001" },
-  { key: "bekasi", label: "Bekasijaya, Kota Bekasi", adm4: "32.75.01.1001" },
-  { key: "semarang", label: "Bandarharjo, Semarang", adm4: "33.74.02.1001" },
-  { key: "bengkulu", label: "Berkas, Kota Bengkulu", adm4: "17.71.03.1001" },
-];
-
-type Step = { label: string; detail?: string; state: "idle" | "run" | "done" | "fail" };
-interface DemoOut {
-  status: string; polygon_id: string; area_km2: number; confidence: number; adm4: string; kelurahan: string; scene_source: string;
-  scene: { id: string; acquired_at: string }; timings_ms: { total: number };
-  event: { risk: Risk[]; alerts: { alert_id: string; level: string; delivery: { recipients: number } }[]; silent_verified_reports: number };
+const LiveMap = dynamic(() => import("@/components/LiveMap").then((m) => m.LiveMap), { ssr: false });
+const SW = 1.5;
+type Lvl = "normal" | "waspada" | "siaga" | "bahaya";
+interface Factor { key: string; label: string; value: string; score: number; weight: number; contribution: number; source: string; at: string | null }
+interface Point {
+  location: { lat: number; lon: number; name: string; detail: string; adm4: string | null; source: string };
+  weather: null | { source: string; fetched_at: string; current: { precipitation_mm: number; condition: string; temp_c: number; humidity: number; wind_kmh: number }; next6h_mm: number; next24h_mm: number; hourly: { time: string; mm: number; prob: number | null }[] };
+  river: null | { source: string; fetched_at: string; today_m3s: number; peak_m3s: number; peak_date: string; percentile: number; p50_m3s: number; p90_m3s: number };
+  bmkg: null | { desa: string; fetched_at: string; next: { local_datetime: string; desc: string; tp_mm: number; temp_c: number }[]; heaviest: { local_datetime: string; desc: string } | null };
+  quakes_nearby: Quake[]; reports_nearby: { petabencana_24h: number; warga_24h: number };
+  risk: { score: number; level: Lvl; label: string; factors: Factor[]; computed_at: string; method: string };
+  ai: { mode: string; headline: string; actions: string[] }; sources_down: string[]; timings_ms: number;
 }
+interface Quake { id: string; magnitude: number; depth_km: number; lat: number; lon: number; location: string; felt: string | null; tsunami: string | null; occurred_at: string; shakemap_url: string | null; distance_km?: number }
+
+const get = async <T,>(path: string): Promise<T> => { const r = await fetch(API_ORIGIN + path); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
+const wib = (iso?: string | null, withDate = false) => iso ? new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", ...(withDate ? { day: "numeric", month: "short" } : {}) }).replace(".", ":") + " WIB" : "—";
+const ago = (iso?: string | null) => { if (!iso) return "—"; const s = (Date.now() - Date.parse(iso)) / 1000; return s < 90 ? "baru saja" : s < 3600 ? Math.round(s / 60) + " mnt lalu" : s < 86400 ? Math.round(s / 3600) + " jam lalu" : Math.round(s / 86400) + " hari lalu"; };
+const DOT: Record<Lvl, string> = { normal: "bg-ok", waspada: "bg-warn", siaga: "bg-alert", bahaya: "bg-danger" };
+const TXT: Record<Lvl, string> = { normal: "text-ok-ink", waspada: "text-warn-ink", siaga: "text-alert-ink", bahaya: "text-danger" };
+const DEFAULT = { lat: -6.225, lon: 106.87 };
+const BASEMAPS: { k: Basemap; label: string; note: string }[] = [
+  { k: "terang", label: "Terang", note: "Esri Light Gray · OpenStreetMap" }, { k: "satelit", label: "Satelit", note: "Esri World Imagery" }, { k: "s2", label: "Sentinel-2", note: "EOX cloudless 2024" },
+];
 
 export default function PetaPage() {
-  const { resolvedTheme, signedIn, demoLogin, toast } = useApp();
-  const mapRef = useRef<MapHandle>(null);
-  const [visible, setVisible] = useState<Record<LayerKey, boolean>>({ flood: true, reports: true, earthquakes: true, evacuation: true, "risk-zones": true });
-  useEffect(() => { if (localStorage.getItem("mg:lowdata") === "1") setVisible((v) => ({ ...v, earthquakes: false, evacuation: false })); }, []);
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [mapState, setMapState] = useState<{ loading: boolean; error: string | null; stale: boolean; counts: Partial<Record<LayerKey, number>> }>({ loading: true, error: null, stale: false, counts: {} });
-  const [q, setQ] = useState("");
-  const [results, setResults] = useState<Kelurahan[]>([]);
-  const [kel, setKel] = useState<{ adm4: string; name: string } | null>({ adm4: "31.75.03.1001", name: "Kampung Melayu" });
-  const [risk, setRisk] = useState<Risk | null>(null);
-  const [riskErr, setRiskErr] = useState<string | null>(null);
-  const [quake, setQuake] = useState<{ q: Quake; stale: boolean } | null>(null);
-  const [sel, setSel] = useState<Selection | null>(null);
-  const [demoOpen, setDemoOpen] = useState(false);
-  const [hotspot, setHotspot] = useState(HOTSPOTS[0]);
-  const [steps, setSteps] = useState<Step[]>([]);
-  const [running, setRunning] = useState(false);
-  const [layersOpen, setLayersOpen] = useState(false);
-  const [area, setArea] = useState<AreaStatus | null>(null);
-  const [detailOpen, setDetailOpen] = useState(false);
+  const [basemap, setBasemap] = useState<Basemap>("terang");
+  const [ov, setOv] = useState<Record<Overlay, boolean>>({ radar: true, sentinel: true, quakes: true, floods: true, reports: true });
+  const [pt, setPt] = useState<{ lat: number; lon: number }>(DEFAULT);
+  const [view, setView] = useState<{ center: [number, number]; zoom: number; key: number }>({ center: [DEFAULT.lon, DEFAULT.lat], zoom: 9, key: 0 });
+  const [info, setInfo] = useState<Point | null>(null); const [infoErr, setInfoErr] = useState<string | null>(null); const [infoLoading, setInfoLoading] = useState(true);
+  const [quakes, setQuakes] = useState<Quake[]>([]); const [quakeAt, setQuakeAt] = useState<string | null>(null);
+  const [floods, setFloods] = useState<FC>(); const [pbReports, setPbReports] = useState<FC>(); const [community, setCommunity] = useState<FC>();
+  const [sentinel, setSentinel] = useState<FC>(); const [radar, setRadar] = useState<{ host: string; path: string; time: number } | null>(null);
+  const [sel, setSel] = useState<Picked | null>(null);
+  const [q, setQ] = useState(""); const [hits, setHits] = useState<{ name: string; detail: string; lat: number; lon: number; source: string }[]>([]);
+  const [layersOpen, setLayersOpen] = useState(false); const [expanded, setExpanded] = useState(false); const [locating, setLocating] = useState(false);
+  const bboxRef = useRef<string>("");
 
-  const loadRisk = useCallback(async (adm4: string) => {
-    setRiskErr(null);
-    try {
-      const [r, a] = await Promise.all([api<Risk>("/api/v1/risk/" + adm4), api<AreaStatus>("/api/v1/area/" + adm4 + "/status").catch(() => null)]);
-      setRisk(r.data); if (a) setArea(a.data);
-    } catch (e) { setRiskErr(e instanceof ApiError && e.status !== 0 ? "Terjadi kesalahan. Coba lagi nanti." : "Mode offline. Data terakhir ditampilkan."); }
+  useEffect(() => { try { const s = JSON.parse(localStorage.getItem("mg:pt") || "null"); if (s?.lat) { setPt(s); setView({ center: [s.lon, s.lat], zoom: 9, key: 0 }); } const b = localStorage.getItem("mg:basemap") as Basemap | null; if (b) setBasemap(b); } catch {} }, []);
+  useEffect(() => { localStorage.setItem("mg:basemap", basemap); }, [basemap]);
+
+  const loadPoint = useCallback(async (p: { lat: number; lon: number }) => {
+    setInfoLoading(true); setInfoErr(null);
+    try { setInfo(await get<Point>("/api/v2/point?lat=" + p.lat.toFixed(4) + "&lon=" + p.lon.toFixed(4))); }
+    catch { setInfoErr("Data live untuk titik ini belum bisa dimuat. Coba lagi sebentar."); } finally { setInfoLoading(false); }
+  }, []);
+  useEffect(() => { loadPoint(pt); localStorage.setItem("mg:pt", JSON.stringify(pt)); const t = setInterval(() => loadPoint(pt), 5 * 60_000); return () => clearInterval(t); }, [pt, loadPoint]);
+
+  useEffect(() => {
+    const live = () => {
+      get<{ items: Quake[]; fetched_at: string }>("/api/v2/quakes").then((d) => { setQuakes(d.items); setQuakeAt(d.fetched_at); }).catch(() => undefined);
+      get<{ floods: FC; reports: FC }>("/api/v2/floods").then((d) => { setFloods(d.floods); setPbReports(d.reports); }).catch(() => undefined);
+      get<FC>("/api/v2/reports").then(setCommunity).catch(() => undefined);
+      fetch("https://api.rainviewer.com/public/weather-maps.json").then((r) => r.json()).then((d) => { const f = d.radar?.past?.at(-1); if (f) setRadar({ host: d.host, path: f.path, time: f.time }); }).catch(() => undefined);
+    };
+    live(); const t = setInterval(live, 60_000); return () => clearInterval(t);
   }, []);
 
-  useEffect(() => { if (kel) loadRisk(kel.adm4); }, [kel, loadRisk]);
+  const onBounds = useCallback((b: [number, number, number, number]) => {
+    const r = b.map((x, i) => (i < 2 ? Math.floor(x / 2) * 2 : Math.ceil(x / 2) * 2)); const key = r.join(",");
+    if (key === bboxRef.current) return; bboxRef.current = key;
+    get<FC>("/api/v2/sentinel?bbox=" + key).then(setSentinel).catch(() => undefined);
+  }, []);
+  const onPick = useCallback((lon: number, lat: number) => { setPt({ lat, lon }); setSel(null); }, []);
+  const onFeature = useCallback((f: Picked | null) => { setSel(f); if (f) setExpanded(true); }, []);
+
   useEffect(() => {
-    api<{ items: Quake[]; delayed?: boolean }>("/api/v1/bmkg/earthquakes").then(({ data, stale }) => data.items?.[0] && setQuake({ q: data.items[0], stale })).catch(() => undefined);
-  }, [refreshKey]);
-  useEffect(() => {
-    if (q.trim().length < 2) { setResults([]); return; }
-    const t = setTimeout(() => api<{ items: Kelurahan[] }>("/api/v1/locations/search?q=" + encodeURIComponent(q.trim())).then(({ data }) => setResults(data.items.slice(0, 8))).catch(() => setResults([])), 220);
+    if (q.trim().length < 2) { setHits([]); return; }
+    const t = setTimeout(() => get<{ items: typeof hits }>("/api/v2/search?q=" + encodeURIComponent(q.trim())).then((d) => setHits(d.items)).catch(() => setHits([])), 250);
     return () => clearTimeout(t);
   }, [q]);
+  const go = (lat: number, lon: number, zoom = 12) => { setPt({ lat, lon }); setView((v) => ({ center: [lon, lat], zoom, key: v.key + 1 })); setSel(null); };
+  const locate = () => { if (!navigator.geolocation) return; setLocating(true); navigator.geolocation.getCurrentPosition((p) => { setLocating(false); go(p.coords.latitude, p.coords.longitude, 13); }, () => setLocating(false), { enableHighAccuracy: true, timeout: 10000 }); };
 
-  const pick = (k: Kelurahan) => { setKel({ adm4: k.adm4, name: k.kelurahan }); setQ(""); setResults([]); mapRef.current?.flyTo(k.lon, k.lat, 14); };
+  const quakeFC = useMemo<FC>(() => ({ type: "FeatureCollection", features: quakes.map((x) => ({ type: "Feature", geometry: { type: "Point", coordinates: [x.lon, x.lat] }, properties: { ...x } })) }), [quakes]);
+  const reportsFC = useMemo<FC | undefined>(() => (pbReports || community) ? { type: "FeatureCollection", features: [...(pbReports?.features || []), ...(community?.features || [])] } : undefined, [pbReports, community]);
+  const point = useMemo<[number, number]>(() => [pt.lon, pt.lat], [pt]);
+  const counts = { radar: radar ? 1 : 0, sentinel: sentinel?.features.length ?? 0, quakes: quakes.length, floods: floods?.features.length ?? 0, reports: reportsFC?.features.length ?? 0 };
+  const s1 = sentinel?.features.filter((f) => f.properties?.mission === "S1").length ?? 0;
+  const OVL: { k: Overlay; label: string; note: string }[] = [
+    { k: "radar", label: "Radar hujan", note: radar ? "RainViewer · " + wib(new Date(radar.time * 1000).toISOString()) : "memuat" },
+    { k: "sentinel", label: "Jejak Sentinel-1/2", note: s1 + " SAR · " + (counts.sentinel - s1) + " optik · 12 hari" },
+    { k: "quakes", label: "Gempa BMKG", note: counts.quakes + " kejadian terbaru" },
+    { k: "floods", label: "Genangan PetaBencana", note: counts.floods ? counts.floods + " area aktif" : "0 area aktif saat ini" },
+    { k: "reports", label: "Laporan warga", note: counts.reports + " laporan 7 hari" },
+  ];
 
-  const runDemo = async () => {
-    setRunning(true);
-    const s: Step[] = [
-      { label: "Scene Sentinel-1 terbaru", state: "run" }, { label: "Deteksi genangan", state: "idle" },
-      { label: "Skor risiko + analisis AI", state: "idle" }, { label: "Alert dikirim", state: "idle" }, { label: "Laporan warga diverifikasi", state: "idle" },
-    ];
-    setSteps([...s]);
-    const upd = (i: number, p: Partial<Step>) => { s[i] = { ...s[i], ...p }; setSteps([...s]); };
-    try {
-      const { data: d } = await api<DemoOut>("/api/v1/satellite/trigger-demo-scene", { method: "POST", json: { hotspot: hotspot.key, severity: 0.8, simulate_heavy_rain: true } });
-      if (d.status !== "flood_detected") throw new ApiError(0, "Tidak ada banjir terdeteksi pada scene ini.");
-      upd(0, { state: "done", detail: d.scene.id.slice(0, 32) + "… · " + (d.scene_source === "live" ? "live" : "cache") });
-      upd(1, { state: "done", detail: d.area_km2.toFixed(2) + " km² · keyakinan " + Math.round(d.confidence * 100) + "%" });
-      const r = d.event.risk.find((x) => x.adm4 === d.adm4) || d.event.risk[0];
-      if (r) { setRisk(r); upd(2, { state: "done", detail: r.score.toFixed(1) + " · " + r.level.toUpperCase() + (r.ai ? " · AI: " + r.ai.headline : "") }); } else upd(2, { state: "fail", detail: "Tidak ada skor" });
-      const a = d.event.alerts[0];
-      upd(3, a ? { state: "done", detail: a.level.toUpperCase() + " · " + a.delivery.recipients + " penerima dalam geofence" } : { state: "fail", detail: "Level di bawah Siaga — tidak ada alert" });
-      setKel({ adm4: d.adm4, name: d.kelurahan });
-      setRefreshKey((k) => k + 1);
-      const fc = (await api<GeoJSON.FeatureCollection>("/api/v1/layers/flood")).data;
-      const f = fc.features.find((x) => String(x.id) === d.polygon_id || x.properties?.id === d.polygon_id);
-      const ring = f && f.geometry.type === "MultiPolygon" ? f.geometry.coordinates[0][0] : null;
-      if (ring) mapRef.current?.flyTo(ring[0][0], ring[0][1], 13.5);
-      upd(4, { state: "run" });
-      if (!signedIn) await demoLogin("citizen");
-      if (!ring) throw new ApiError(0, "Poligon tidak ditemukan di lapisan peta");
-      const { data: rep } = await api<{ verified_by_satellite: boolean; verification_label: string; risk?: Risk }>("/api/v1/reports", {
-        method: "POST", json: { lat: ring[0][1], lon: ring[0][0], type: "banjir", description: "Simulasi EKRAF: air setinggi lutut di gang depan rumah." } });
-      upd(4, { state: rep.verified_by_satellite ? "done" : "fail", detail: rep.verified_by_satellite ? "Terkonfirmasi Satelit" : "Menunggu verifikasi" });
-      if (rep.risk) setRisk(rep.risk);
-      setRefreshKey((x) => x + 1);
-      toast("Simulasi selesai dalam " + (d.timings_ms.total / 1000).toFixed(1) + " dtk. Laporan warga terkonfirmasi satelit.");
-    } catch (e) {
-      const i = s.findIndex((x) => x.state === "run");
-      if (i >= 0) upd(i, { state: "fail", detail: e instanceof Error ? e.message : "Gagal" });
-      toast(e instanceof Error ? e.message : "Simulasi gagal", "error");
-    } finally { setRunning(false); }
-  };
-
-  const inspector = useMemo(() => sel && <Inspector sel={sel} />, [sel]);
-
+  const lvl: Lvl = info?.risk.level ?? "normal";
   return (
-    <div className="relative h-[calc(100dvh-48px-var(--nav-h)-var(--safe-b))] overflow-hidden lg:h-auto lg:min-h-[560px] lg:flex-1">
-      <div className="flex h-full lg:absolute lg:inset-0">
-        <div className="relative min-w-0 flex-1">
-          <MapView ref={mapRef} theme={resolvedTheme} visible={visible} refreshKey={refreshKey} onSelect={setSel} onState={setMapState} />
+    <div className="fixed inset-0 overflow-hidden lg:left-56">
+      <LiveMap basemap={basemap} overlays={ov} radarPath={radar?.path ?? null} radarHost={radar?.host ?? ""} quakes={quakeFC} sentinel={sentinel} floods={floods} reports={reportsFC}
+        point={point} center={view.center} zoom={view.zoom} flyKey={view.key} onPick={onPick} onFeature={onFeature} onBounds={onBounds} />
 
-          {/* Top overlay: search + quake strip + layer pills */}
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-10 space-y-2 p-3">
-            <div className="pointer-events-auto relative max-w-md max-sm:mr-[104px]">
-              <Search className="pointer-events-none absolute left-3 top-3 size-5 text-muted" strokeWidth={SW} />
-              <input aria-label="Cari kelurahan" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari kelurahan atau kota"
-                className={inputCls + " h-11 rounded-md bg-surface pl-10"} />
-              {results.length > 0 && (
-                <ul className="appear absolute inset-x-0 top-12 max-h-72 overflow-y-auto rounded-md border border-line bg-surface" role="listbox">
-                  {results.map((k) => (
-                    <li key={k.adm4}><button onClick={() => pick(k)} className="motion flex min-h-11 w-full flex-col items-start px-3 py-2 text-left hover:bg-raised">
-                      <span className="text-sm font-medium">{k.kelurahan}</span><span className="text-xs text-muted">{k.kecamatan} · {k.kotkab}</span></button></li>
-                  ))}
-                </ul>
-              )}
-            </div>
-            <div className="pointer-events-auto max-w-md space-y-2 lg:hidden">{kel && <AreaStatusBar status={area} />}</div>
-            <div className="max-w-md"><CrisisBanner status={area} onFocus={() => { const h = HOTSPOTS.find((x) => x.adm4 === area?.adm4); if (h) setKel({ adm4: h.adm4, name: area!.kelurahan }); setDetailOpen(true); }} /></div>
-            {quake && (
-              <div className="pointer-events-auto flex max-w-md items-center gap-2 rounded-md border border-line bg-surface/95 px-3 py-2 text-xs" data-testid="quake-strip">
-                <Activity className="size-4 shrink-0 text-danger" strokeWidth={SW} />
-                <span className="num font-semibold">M{quake.q.magnitude.toFixed(1)}</span>
-                <span className="min-w-0 flex-1 truncate text-muted">{quake.q.location} · {timeAgo(quake.q.occurred_at)}</span>
-                <span className="shrink-0 text-muted">{quake.stale ? "tertunda" : "BMKG"}</span>
-              </div>
-            )}
-            <div className="pointer-events-auto flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] max-sm:hidden">
-              {PILLS.map((p) => <Pill key={p.key} on={visible[p.key]} label={p.label} n={mapState.counts[p.key]} onClick={() => setVisible((v) => ({ ...v, [p.key]: !v[p.key] }))} />)}
-            </div>
-            {(mapState.stale || mapState.error) && <div className="pointer-events-auto max-w-md"><Notice tone={mapState.error ? "danger" : "warn"}>{mapState.error || "Sebagian data tertunda — menampilkan data tersimpan terakhir."}</Notice></div>}
-          </div>
-
-          {/* Right-top tools */}
-          <div className="absolute right-3 top-3 z-10 flex gap-2 lg:flex-col">
-            <button onClick={() => setLayersOpen(true)} aria-label="Lapisan peta" className="motion inline-flex size-11 items-center justify-center rounded-md border border-line bg-surface sm:hidden"><Layers className="size-5" strokeWidth={SW} /></button>
-            <button onClick={() => setDemoOpen(true)} data-testid="demo-open" className="motion inline-flex h-11 items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-raised">
-              <Satellite className="size-5 text-accent" strokeWidth={SW} /><span className="max-sm:sr-only">Simulasi Demo EKRAF</span>
-            </button>
-          </div>
-
-          {/* Mobile bottom: risk summary + action bar (above bottom nav) */}
-          <div className="absolute inset-x-0 bottom-0 z-10 space-y-2 p-3 lg:hidden">
-            {risk && kel && (
-              <button onClick={() => setDetailOpen(true)} className="motion press block w-full rounded-lg border border-line bg-surface/95 p-3 text-left" data-testid="risk-card">
-                <RiskPanel risk={risk} name={kel.name} compact />
-                {risk.ai && <p className="mt-2 flex items-center justify-between gap-2 border-t border-line pt-2 text-sm"><span className="min-w-0 truncate"><span className="text-ai">AI · </span>{risk.ai.headline}</span><span className="shrink-0 text-xs font-medium text-accent">Lihat Detail</span></p>}
-              </button>
-            )}
-            <Link href="/lapor" className="motion press flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-accent text-base font-medium text-accent-ink"><Megaphone className="size-5" strokeWidth={SW} />Laporkan</Link>
-            <p className="text-center text-[11px] leading-tight text-muted" data-testid="attribution-map">{ATTRIBUTION}<br />{DISCLAIMER}</p>
-          </div>
+      {/* top bar */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start gap-2 p-3 pt-[max(12px,env(safe-area-inset-top))] lg:right-[400px]">
+        <Link href="/" aria-label="MitiGaze" className="float pointer-events-auto flex size-11 shrink-0 items-center justify-center rounded-lg bg-surface text-ink lg:hidden"><BrandMark size={24} /></Link>
+        <div className="pointer-events-auto relative min-w-0 flex-1 lg:max-w-md">
+          <Search className="pointer-events-none absolute left-3 top-3 size-5 text-muted" strokeWidth={SW} />
+          <input aria-label="Cari lokasi" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari kelurahan, kota, alamat" inputMode="search" enterKeyHint="search"
+            className="float h-11 w-full rounded-lg bg-surface pl-10 pr-9 text-base text-ink placeholder:text-subtle focus:outline-none focus-visible:ring-2 focus-visible:ring-accent" />
+          {q && <button aria-label="Hapus pencarian" onClick={() => setQ("")} className="absolute right-1 top-0 flex size-11 items-center justify-center text-muted"><X className="size-4" strokeWidth={SW} /></button>}
+          {hits.length > 0 && (
+            <ul role="listbox" className="float absolute inset-x-0 top-12 max-h-80 overflow-y-auto rounded-lg bg-surface py-1">
+              {hits.map((h) => <li key={h.name + h.lat}><button onClick={() => { setQ(""); setHits([]); go(h.lat, h.lon, 13); }} className="flex min-h-12 w-full flex-col items-start px-3 py-2 text-left hover:bg-raised">
+                <span className="text-sm font-medium">{h.name}</span><span className="text-xs text-muted">{h.detail} · {h.source}</span></button></li>)}
+            </ul>
+          )}
         </div>
-
-        {/* Desktop inspector */}
-        <aside className="hidden w-[360px] shrink-0 flex-col overflow-y-auto border-l border-line bg-canvas lg:flex">
-          <div className="border-b border-line p-4">
-            {riskErr ? <Notice tone="danger">{riskErr}</Notice> : risk && kel ? <RiskPanel risk={risk} name={kel.name} /> : <div className="space-y-2"><div className="skel h-4 w-1/2" /><div className="skel h-8 w-1/3" /><div className="skel h-24" /></div>}
-          </div>
-          {risk?.ai && <div className="border-b border-line p-4"><AIInsightCard ai={risk.ai} /></div>}
-          <div className="p-4">
-            {inspector || <p className="text-sm text-muted">Pilih area di peta untuk detail.</p>}
-          </div>
-        </aside>
+        <div className="pointer-events-auto flex flex-col gap-2">
+          <button aria-label="Lapisan peta" aria-expanded={layersOpen} onClick={() => setLayersOpen((x) => !x)} className={"float flex size-11 items-center justify-center rounded-lg " + (layersOpen ? "bg-ink text-surface" : "bg-surface text-ink")}><Layers className="size-5" strokeWidth={SW} /></button>
+          <button aria-label="Gunakan lokasi saya" onClick={locate} className="float flex size-11 items-center justify-center rounded-lg bg-surface text-ink">{locating ? <Loader2 className="size-5 animate-spin" strokeWidth={SW} /> : <LocateFixed className="size-5" strokeWidth={SW} />}</button>
+        </div>
       </div>
 
-      <Sheet open={!!sel} onClose={() => setSel(null)} title="Detail">{sel && <div className="lg:hidden">{inspector}</div>}</Sheet>
+      {layersOpen && (
+        <div className="float appear absolute right-3 top-[68px] z-30 w-[min(320px,calc(100vw-24px))] rounded-xl bg-surface p-3 lg:right-[412px]" data-testid="layer-panel">
+          <p className="px-1 text-xs font-medium text-muted">Peta dasar</p>
+          <div className="mt-2 grid grid-cols-3 gap-1 rounded-lg bg-raised p-1" role="radiogroup" aria-label="Peta dasar">
+            {BASEMAPS.map((b) => <button key={b.k} role="radio" aria-checked={basemap === b.k} onClick={() => setBasemap(b.k)} className={"h-10 rounded-md text-sm " + (basemap === b.k ? "bg-surface font-medium text-ink shadow-[0_1px_2px_rgba(15,23,42,.12)]" : "text-muted")}>{b.label}</button>)}
+          </div>
+          <p className="mt-1.5 px-1 text-[12px] text-subtle">{BASEMAPS.find((b) => b.k === basemap)?.note}</p>
+          <p className="mt-3 px-1 text-xs font-medium text-muted">Data live</p>
+          <ul className="mt-1">
+            {OVL.map((o) => <li key={o.k}><label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-md px-1 hover:bg-raised">
+              <input type="checkbox" className="size-4 accent-[var(--accent)]" checked={ov[o.k]} onChange={() => setOv((v) => ({ ...v, [o.k]: !v[o.k] }))} />
+              <span className="min-w-0 flex-1"><span className="block text-sm">{o.label}</span><span className="block truncate text-[12px] text-subtle">{o.note}</span></span></label></li>)}
+          </ul>
+        </div>
+      )}
 
-      <Sheet open={detailOpen} onClose={() => setDetailOpen(false)} title={kel ? kel.name : "Detail"}>
-        <div className="space-y-3">{risk && kel && <RiskPanel risk={risk} name={kel.name} />}<AIInsightCard ai={risk?.ai} testId="ai-insight-sheet" /></div>
-      </Sheet>
-
-      <Sheet open={layersOpen} onClose={() => setLayersOpen(false)} title="Lapisan peta">
-        <div className="flex flex-wrap gap-2">{PILLS.map((p) => <Pill key={p.key} on={visible[p.key]} label={p.label} n={mapState.counts[p.key]} onClick={() => setVisible((v) => ({ ...v, [p.key]: !v[p.key] }))} />)}</div>
-      </Sheet>
-
-      <Sheet open={demoOpen} onClose={() => !running && setDemoOpen(false)} title="Simulasi Demo EKRAF">
-        <p className="text-sm text-muted">Rantai nyata: Sentinel-1 → genangan → skor risiko + AI → alert → laporan terverifikasi. Hujan lebat disimulasikan (label demo).</p>
-        <label className="mt-4 block text-sm font-medium" htmlFor="hotspot">Hotspot</label>
-        <select id="hotspot" value={hotspot.key} onChange={(e) => setHotspot(HOTSPOTS.find((h) => h.key === e.target.value) || HOTSPOTS[0])} className={inputCls + " mt-1.5"}>
-          {HOTSPOTS.map((h) => <option key={h.key} value={h.key}>{h.label}</option>)}
-        </select>
-        {steps.length > 0 && (
-          <ol className="mt-4 space-y-2.5" data-testid="demo-steps">
-            {steps.map((s, i) => (
-              <li key={i} className="flex gap-2.5 text-sm">
-                {s.state === "done" ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" strokeWidth={SW} /> : s.state === "run" ? <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-accent" strokeWidth={SW} /> : s.state === "fail" ? <X className="mt-0.5 size-4 shrink-0 text-danger" strokeWidth={SW} /> : <Circle className="mt-0.5 size-4 shrink-0 text-muted" strokeWidth={SW} />}
-                <span><span className={s.state === "idle" ? "text-muted" : ""}>{s.label}</span>{s.detail && <span className="num block text-xs text-muted" data-testid={"demo-step-" + i}>{s.detail}</span>}</span>
-              </li>
-            ))}
-          </ol>
-        )}
-        <Button variant="primary" size="lg" className="mt-5 w-full" onClick={runDemo} loading={running} data-testid="demo-run">{steps.length ? "Jalankan lagi" : "Jalankan simulasi"}</Button>
-      </Sheet>
+      {/* telemetry panel: bottom sheet on mobile, side panel on desktop */}
+      <section aria-label="Kondisi live titik terpilih" data-testid="panel"
+        className={"float absolute inset-x-0 bottom-[calc(var(--nav-h)+var(--safe-b))] z-20 flex flex-col rounded-t-2xl bg-surface transition-[max-height] duration-300 ease-out lg:inset-y-3 lg:bottom-3 lg:left-auto lg:right-3 lg:max-h-none lg:w-[384px] lg:rounded-2xl " + (expanded ? "max-h-[72dvh]" : "max-h-[252px]")}>
+        <button onClick={() => setExpanded((x) => !x)} aria-label={expanded ? "Ciutkan panel" : "Buka detail"} className="flex h-6 shrink-0 items-center justify-center lg:hidden"><span className="h-1 w-10 rounded-full bg-line" /></button>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 lg:pt-4">
+          {sel ? <FeatureDetail sel={sel} onClose={() => setSel(null)} /> : null}
+          <Header info={info} loading={infoLoading} err={infoErr} lvl={lvl} onRetry={() => loadPoint(pt)} expanded={expanded} onExpand={() => setExpanded(true)} />
+          {info && <Details info={info} quakes={quakes} quakeAt={quakeAt} onQuake={(x) => go(x.lat, x.lon, 7)} pt={pt} />}
+        </div>
+      </section>
     </div>
   );
 }
 
-function Pill({ on, label, n, onClick }: { on: boolean; label: string; n?: number; onClick: () => void }) {
+function Header({ info, loading, err, lvl, onRetry, expanded, onExpand }: { info: Point | null; loading: boolean; err: string | null; lvl: Lvl; onRetry: () => void; expanded: boolean; onExpand: () => void }) {
+  if (!info && loading) return <div className="space-y-2 py-1" aria-busy><div className="skel h-5 w-40" /><div className="skel h-9 w-24" /><div className="skel h-4 w-full" /></div>;
+  if (!info) return <div className="py-2 text-sm"><p className="text-ink">{err}</p><button onClick={onRetry} className="mt-2 h-11 text-sm font-medium text-accent underline underline-offset-4">Muat ulang</button></div>;
+  const w = info.weather, r = info.river;
   return (
-    <button onClick={onClick} aria-pressed={on} className={"motion inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-3 text-sm " + (on ? "border-ink/40 bg-surface text-ink" : "border-line bg-surface/80 text-muted")}>
-      <span className={"size-1.5 rounded-full " + (on ? "bg-accent" : "bg-line")} />{label}{n !== undefined && <span className="num text-xs text-muted">{n}</span>}
-    </button>
+    <div data-testid="risk-hud">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="truncate text-lg font-semibold leading-tight">{info.location.name}</h1>
+          <p className="truncate text-[13px] text-muted">{info.location.detail}</p>
+        </div>
+        <div className="shrink-0 text-right">
+          <p className="font-mono text-[28px] font-medium leading-none tabular-nums" data-testid="risk-score">{Math.round(info.risk.score)}<span className="text-sm text-subtle">/100</span></p>
+          <p className={"mt-1 inline-flex items-center gap-1.5 text-sm font-medium " + TXT[lvl]}><span className={"size-2 rounded-full " + DOT[lvl]} />{info.risk.label}</p>
+        </div>
+      </div>
+      <p className="mt-2 text-[14px] leading-snug text-ink">{info.ai.headline}{loading && <Loader2 className="ml-1 inline size-3.5 animate-spin text-muted" />}</p>
+      <dl className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-line text-center">
+        <Stat k="Hujan kini" v={w ? w.current.precipitation_mm.toFixed(1) : "—"} u="mm/jam" />
+        <Stat k="6 jam ke depan" v={w ? w.next6h_mm.toFixed(1) : "—"} u="mm" />
+        <Stat k="Debit sungai" v={r ? "P" + r.percentile : "—"} u={r ? r.peak_m3s.toFixed(0) + " m³/s" : "tidak ada"} />
+      </dl>
+      {!expanded && <button onClick={onExpand} className="mt-1 flex h-10 w-full items-center justify-center gap-1 text-[13px] font-medium text-muted lg:hidden"><ChevronUp className="size-4" strokeWidth={SW} />Rincian sumber & skor</button>}
+    </div>
   );
 }
-
-function Row({ k, v }: { k: string; v: React.ReactNode }) {
-  return <div className="flex justify-between gap-4 py-1.5 text-sm"><dt className="text-muted">{k}</dt><dd className="num text-right">{v}</dd></div>;
+function Stat({ k, v, u }: { k: string; v: string; u: string }) {
+  return <div className="bg-surface px-1 py-2"><dt className="text-[11px] text-muted">{k}</dt><dd className="font-mono text-base font-medium tabular-nums">{v}</dd><dd className="text-[11px] text-subtle">{u}</dd></div>;
 }
 
-function Inspector({ sel }: { sel: Selection }) {
-  const p = sel.props;
-  if (sel.layer === "flood") return (
-    <div className="appear"><p className="text-xs text-muted">Poligon banjir · Sentinel-1</p><h3 className="mt-0.5 text-lg font-semibold">Genangan terdeteksi</h3>
-      <dl className="mt-2 divide-y divide-line"><Row k="Luas" v={Number(p.area_km2).toFixed(2) + " km²"} /><Row k="Confidence" v={Math.round(Number(p.confidence) * 100) + "%"} /><Row k="Waktu" v={timeAgo(String(p.acquired_at))} /><Row k="Scene" v={<span className="break-all text-xs">{String(p.scene_id)}</span>} /></dl>
-      <p className="mt-3 text-xs text-muted">Sumber: Sentinel-1 (ESA/Copernicus)</p>
-      <Link href="/lapor" className="motion press mt-3 inline-flex h-11 items-center justify-center rounded-md border border-line px-4 text-sm font-medium hover:bg-raised">Laporkan</Link></div>);
-  if (sel.layer === "earthquakes") return (
-    <div className="appear"><p className="text-xs text-muted">Gempa · BMKG</p><h3 className="num mt-0.5 text-lg font-semibold">M{Number(p.magnitude).toFixed(1)}</h3>
-      <dl className="mt-2 divide-y divide-line"><Row k="Lokasi" v={String(p.location ?? "—")} /><Row k="Kedalaman" v={p.depth_km + " km"} /><Row k="Waktu" v={fmtWib(String(p.occurred_at))} /><Row k="Potensi" v={String(p.tsunami_potential ?? "—")} /></dl></div>);
-  if (sel.layer === "reports") {
-    const sat = p.verified_by_satellite === true || p.verified_by_satellite === "true";
-    return (
-      <div className="appear"><p className="text-xs text-muted">Laporan warga</p><h3 className="mt-0.5 text-lg font-semibold capitalize">{String(p.type).replace("_", " ")}</h3>
-        <p className={"mt-2 inline-flex items-center gap-2 text-sm font-medium " + (sat ? "text-success" : "text-muted")}><Satellite className="size-4" strokeWidth={SW} />{sat ? "Terkonfirmasi Satelit" : String(p.label)}</p>
-        <dl className="mt-2 divide-y divide-line"><Row k="Keyakinan" v={Math.round(Number(p.confidence) * 100) + "%"} /><Row k="Dikirim" v={timeAgo(String(p.created_at))} /></dl></div>);
-  }
-  if (sel.layer === "evacuation") return (
-    <div className="appear"><p className="text-xs text-muted">Titik evakuasi</p><h3 className="mt-0.5 text-lg font-semibold">{String(p.name)}</h3>
-      <dl className="mt-2 divide-y divide-line"><Row k="Jenis" v={String(p.type)} /><Row k="Kapasitas" v={String(p.capacity ?? "—") + " orang"} /></dl>
-      <a className="motion mt-3 inline-flex h-11 items-center gap-2 text-sm font-medium underline-offset-4 hover:underline" target="_blank" rel="noreferrer" href={"https://www.openstreetmap.org/directions?to=" + sel.lngLat[1] + "%2C" + sel.lngLat[0]}><MapPin className="size-4" strokeWidth={SW} />Rute ke titik ini</a></div>);
+function Details({ info, quakes, quakeAt, onQuake, pt }: { info: Point; quakes: Quake[]; quakeAt: string | null; onQuake: (q: Quake) => void; pt: { lat: number; lon: number } }) {
+  const hours = info.weather?.hourly ?? []; const max = Math.max(1, ...hours.map((h) => h.mm));
   return (
-    <div className="appear"><p className="text-xs text-muted">Zona risiko</p><h3 className="mt-0.5 text-lg font-semibold">{String(p.kelurahan)}</h3>
-      <div className="mt-2"><StatusDot level={String(p.level) as Level} /></div><dl className="mt-2 divide-y divide-line"><Row k="Skor" v={Number(p.score).toFixed(1)} /><Row k="Diperbarui" v={timeAgo(String(p.computed_at))} /></dl></div>);
+    <div className="mt-4 space-y-5 text-sm">
+      {hours.length > 0 && (
+        <section>
+          <H t="Hujan per jam, 24 jam" s={"Open-Meteo · " + ago(info.weather!.fetched_at)} />
+          <div className="mt-2 flex h-16 items-end gap-[2px]" aria-label="Grafik curah hujan per jam">
+            {hours.map((h) => <div key={h.time} title={h.time.slice(11, 16) + " · " + h.mm + " mm"} className="flex-1 rounded-t-[2px] bg-accent/80" style={{ height: Math.max(2, (h.mm / max) * 64) + "px", opacity: h.mm ? 1 : 0.25 }} />)}
+          </div>
+          <div className="mt-1 flex justify-between font-mono text-[11px] text-subtle"><span>{hours[0].time.slice(11, 16)}</span><span>maks {max === 1 && !hours.some((h) => h.mm) ? "0" : max.toFixed(1)} mm</span><span>{hours.at(-1)!.time.slice(11, 16)}</span></div>
+        </section>
+      )}
+      <section>
+        <H t="Komposisi skor" s={"dihitung " + wib(info.risk.computed_at)} />
+        <table className="mt-2 w-full text-left text-[13px]"><tbody>
+          {info.risk.factors.map((f) => <tr key={f.key} className="border-t border-line align-top"><td className="py-2 pr-2"><span className="block">{f.label}</span><span className="block text-[12px] text-muted">{f.value}</span><span className="block text-[11px] text-subtle">{f.source}{f.at ? " · " + ago(f.at) : ""}</span></td>
+            <td className="py-2 text-right font-mono tabular-nums"><span className="block">{f.contribution.toFixed(1)}</span><span className="block text-[11px] text-subtle">bobot {f.weight}%</span></td></tr>)}
+        </tbody></table>
+        <p className="mt-1 text-[12px] text-subtle">{info.risk.method}</p>
+        {info.sources_down.length > 0 && <p className="mt-1 text-[12px] text-warn-ink">Sumber tertunda: {info.sources_down.join(", ")}. Bobot dinormalisasi.</p>}
+      </section>
+      {info.bmkg && (
+        <section>
+          <H t={"Prakiraan BMKG · " + info.bmkg.desa} s={ago(info.bmkg.fetched_at)} />
+          <ul className="mt-2 grid grid-cols-4 gap-2">{info.bmkg.next.slice(0, 8).map((n) => <li key={n.local_datetime} className="rounded-md bg-raised px-2 py-1.5"><span className="block font-mono text-[11px] text-muted">{n.local_datetime.slice(11, 16)}</span><span className="block truncate text-[12px]">{n.desc}</span><span className="block font-mono text-[11px] text-subtle">{n.tp_mm} mm · {n.temp_c}°</span></li>)}</ul>
+        </section>
+      )}
+      <section>
+        <H t="Langkah yang disarankan" s={info.ai.mode} />
+        <ul className="mt-2 space-y-1.5">{info.ai.actions.map((a) => <li key={a} className="flex gap-2"><span className="mt-2 size-1 shrink-0 rounded-full bg-ink" />{a}</li>)}</ul>
+      </section>
+      <section>
+        <H t="Gempa terkini BMKG" s={quakeAt ? ago(quakeAt) : ""} />
+        <ul className="mt-1 divide-y divide-line">{quakes.slice(0, 6).map((x) => <li key={x.id}><button onClick={() => onQuake(x)} className="flex min-h-12 w-full items-center gap-3 py-2 text-left">
+          <span className="w-12 shrink-0 font-mono text-base font-medium tabular-nums">M{x.magnitude.toFixed(1)}</span>
+          <span className="min-w-0 flex-1"><span className="block truncate text-[13px]">{x.location}</span><span className="block text-[12px] text-muted">{wib(x.occurred_at, true)} · {x.depth_km} km · {x.tsunami?.toLowerCase().includes("tidak") ? "tidak berpotensi tsunami" : x.tsunami || (x.felt ? "dirasakan" : "")}</span></span></button></li>)}</ul>
+      </section>
+      <Link href={"/lapor?lat=" + pt.lat.toFixed(5) + "&lon=" + pt.lon.toFixed(5)} className="flex h-12 items-center justify-center gap-2 rounded-lg bg-ink text-sm font-medium text-surface"><Megaphone className="size-4" strokeWidth={SW} />Laporkan kondisi di titik ini</Link>
+      <p className="text-[11px] leading-relaxed text-subtle">Data: BMKG, Open-Meteo, GloFAS/Copernicus EMS, PetaBencana.id, Copernicus Sentinel (CDSE), RainViewer. Peta: Esri, © OpenStreetMap, EOX. MitiGaze bukan pengganti peringatan resmi BMKG/BNPB/BPBD. Respons {info.timings_ms} ms.</p>
+    </div>
+  );
+}
+function H({ t, s }: { t: string; s?: string }) { return <div className="flex items-baseline justify-between gap-2"><h2 className="text-[13px] font-semibold">{t}</h2>{s && <span className="shrink-0 text-[11px] text-subtle">{s}</span>}</div>; }
+
+function FeatureDetail({ sel, onClose }: { sel: Picked; onClose: () => void }) {
+  const p = sel.props as Record<string, string | number | null>;
+  let title = "", rows: [string, string][] = [], img: string | null = null, link: string | null = null, kind = "";
+  if (sel.layer === "sentinel") { kind = p.mission === "S1" ? "Sentinel-1 SAR" : "Sentinel-2 optik"; title = String(p.platform || "").toUpperCase(); img = (p.thumbnail as string) || null; link = p.browser as string;
+    rows = [["Akuisisi", wib(String(p.datetime), true)], ["Orbit", (p.orbit_state || "—") + (p.relative_orbit != null ? " · rel " + p.relative_orbit : "")], p.mission === "S1" ? ["Polarisasi", (p.instrument_mode || "") + " " + (p.polarizations || "—")] : ["Tutupan awan", p.cloud_cover != null ? Number(p.cloud_cover).toFixed(0) + "%" : "—"], ["Produk", String(p.product || "—")]]; }
+  else if (sel.layer === "quakes") { kind = "Gempa BMKG"; title = "M" + Number(p.magnitude).toFixed(1) + " · " + p.location; img = (p.shakemap_url as string) || null;
+    rows = [["Waktu", wib(String(p.occurred_at), true)], ["Kedalaman", p.depth_km + " km"], ["Tsunami", String(p.tsunami || "—")], ["Dirasakan", String(p.felt || "—")]]; }
+  else if (sel.layer === "reports") { kind = String(p.source); title = p.disaster_type ? String(p.disaster_type) : String(p.type || "laporan"); img = (p.image_url as string) || null; link = (p.url as string) || null;
+    rows = [["Waktu", wib(String(p.created_at), true)], ["Kedalaman air", p.depth_cm ? p.depth_cm + " cm" : "—"], ["Keterangan", String(p.text || "—")]]; }
+  else if (sel.layer === "floods") { kind = "Genangan PetaBencana"; title = String(p.name) + ", " + p.parent; rows = [["Kota", String(p.city)], ["Diperbarui", wib(String(p.last_updated), true)]]; }
+  return (
+    <div className="mb-4 border-b border-line pb-4" data-testid="feature-detail">
+      <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="text-[12px] text-muted">{kind}</p><h2 className="text-base font-semibold capitalize leading-snug">{title}</h2></div>
+        <button aria-label="Tutup detail" onClick={onClose} className="-mr-2 flex size-11 shrink-0 items-center justify-center text-muted"><X className="size-5" strokeWidth={SW} /></button></div>
+      {img && <img src={img} alt={"Pratinjau " + kind} loading="lazy" className="mt-2 max-h-48 w-full rounded-lg bg-raised object-contain" />}
+      <dl className="mt-2 text-[13px]">{rows.map(([k, v]) => <div key={k} className="flex gap-3 border-t border-line py-1.5 first:border-0"><dt className="w-28 shrink-0 text-muted">{k}</dt><dd className="min-w-0 break-words">{v}</dd></div>)}</dl>
+      {link && <a href={link} target="_blank" rel="noreferrer" className="mt-2 inline-flex h-11 items-center gap-1.5 text-sm font-medium text-accent underline-offset-4 hover:underline">{sel.layer === "sentinel" ? "Buka di Copernicus Browser" : "Buka sumber"}<ExternalLink className="size-3.5" strokeWidth={SW} /></a>}
+    </div>
+  );
 }
